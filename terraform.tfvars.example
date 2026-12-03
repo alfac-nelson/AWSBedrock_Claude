@@ -1,0 +1,28 @@
+# AWS Configuration
+aws_region  = "us-east-1"
+aws_profile = "aflac"
+environment = "production"
+
+# Resource Naming
+resource_prefix = "aflac-"
+resource_suffix = "-terraform"  # Suffix to distinguish Terraform-managed resources
+project_tag     = "Pace-Aflac-POC"
+
+# IAM User (Terraform-managed, separate from existing)
+iam_user_name = "aflac-bedrock-claude-nelson-terraform"
+
+# Lambda Configuration
+lambda_function_name = "aflac-quota-enforcer-terraform"
+lambda_timeout       = 60
+lambda_memory        = 256
+
+# CloudWatch Configuration
+log_group_name         = "aflac-bedrock-claude-terraform"
+subscription_filter_name = "aflac-token-quota-monitor-terraform"
+log_retention_days     = 7
+dashboard_name         = "bedrock-claude-invocation-metrics-terraform"
+
+# SNS Configuration
+sns_topic_name = "aflac-bedrock-quota-alerts-terraform"
+email_address  = "316531@ust.com"  # Update with your email
+

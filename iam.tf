@@ -1,0 +1,149 @@
+# IAM User for Bedrock access
+resource "aws_iam_user" "bedrock_user" {
+  name = var.iam_user_name
+
+  tags = {
+    Name        = var.iam_user_name
+    Description = "IAM user for AWS Bedrock Claude access"
+  }
+}
+
+# The quota enforcer's deny policy lives outside Terraform state, so remove it before the user is destroyed
+resource "terraform_data" "clear_quota_deny" {
+  for_each = toset([var.iam_user_name])
+
+  triggers_replace = {
+    user    = each.key
+    profile = var.aws_profile
+    policy  = "${var.resource_prefix}bedrock-quota-exceeded"
+  }
+
+  depends_on = [aws_iam_user.bedrock_user]
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = ["PowerShell", "-NoProfile", "-Command"]
+    command     = "aws iam delete-user-policy --user-name ${self.triggers_replace.user} --policy-name ${self.triggers_replace.policy} --profile ${self.triggers_replace.profile}; exit 0"
+  }
+}
+
+# IAM Access Key for the user
+resource "aws_iam_access_key" "bedrock_user_key" {
+  user = aws_iam_user.bedrock_user.name
+}
+
+# IAM Policy for Bedrock invoke permissions
+resource "aws_iam_user_policy" "bedrock_invoke" {
+  name = "${var.resource_prefix}bedrock-claude-invoke"
+  user = aws_iam_user.bedrock_user.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "BedrockInvokeModel"
+        Effect = "Allow"
+        Action = [
+          "bedrock:InvokeModel",
+          "bedrock:InvokeModelWithResponseStream"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# IAM Role for Lambda execution
+resource "aws_iam_role" "lambda_role" {
+  name = "${var.lambda_function_name}-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+
+  tags = {
+    Name = "${var.lambda_function_name}-role"
+  }
+}
+
+# Lambda CloudWatch Logs permissions
+resource "aws_iam_role_policy" "lambda_logs_query" {
+  name = "${var.resource_prefix}lambda-logs-query"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "QueryLogs"
+        Effect = "Allow"
+        Action = [
+          "logs:StartQuery",
+          "logs:GetQueryResults",
+          "logs:StopQuery"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "CreateLogGroup"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogGroup",
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ]
+        Resource = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.lambda_function_name}:*"
+      }
+    ]
+  })
+}
+
+# Lambda IAM user policy modification permissions
+resource "aws_iam_role_policy" "lambda_iam_modify" {
+  name = "${var.resource_prefix}lambda-iam-modify"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ModifyUserPolicy"
+        Effect = "Allow"
+        Action = [
+          "iam:PutUserPolicy",
+          "iam:DeleteUserPolicy"
+        ]
+        Resource = aws_iam_user.bedrock_user.arn
+      }
+    ]
+  })
+}
+
+# Lambda SNS publish permissions
+resource "aws_iam_role_policy" "lambda_sns_publish" {
+  name = "${var.resource_prefix}lambda-sns-publish"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "SendQuotaAlerts"
+        Effect = "Allow"
+        Action = [
+          "sns:Publish"
+        ]
+        Resource = aws_sns_topic.quota_alerts.arn
+      }
+    ]
+  })
+}
