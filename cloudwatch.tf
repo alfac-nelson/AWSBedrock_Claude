@@ -14,9 +14,8 @@ resource "aws_cloudwatch_log_subscription_filter" "lambda_trigger" {
   name            = var.subscription_filter_name
   log_group_name  = aws_cloudwatch_log_group.bedrock_logs.name
   filter_pattern  = "{ $.identity.arn = \"*\" }"
-  destination_arn = aws_lambda_function.quota_enforcer.arn
+  destination_arn = aws_lambda_function.usage_processor.arn
 
-  depends_on = [aws_lambda_permission.allow_cloudwatch]
 }
 
 # CloudWatch Dashboard
@@ -55,4 +54,13 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
       }
     ]
   })
+}
+
+resource "aws_lambda_permission" "allow_cloudwatch_logs" {
+
+  statement_id = "AllowExecutionFromCloudWatch"
+  action = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.usage_processor.function_name
+  principal = "logs.amazonaws.com"
+  source_arn = "${aws_cloudwatch_log_group.bedrock_logs.arn}:*"
 }

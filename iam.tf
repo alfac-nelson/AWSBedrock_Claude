@@ -147,3 +147,66 @@ resource "aws_iam_role_policy" "lambda_sns_publish" {
     ]
   })
 }
+
+resource "aws_iam_role_policy" "lambda_ledger" {
+
+  name = "${var.resource_prefix}ledger"
+
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Effect = "Allow"
+
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:Query",
+          "dynamodb:Scan"
+        ]
+
+        Resource = [
+          aws_dynamodb_table.usage_ledger.arn,
+          aws_dynamodb_table.processed_events.arn,
+          aws_dynamodb_table.budgets.arn
+        ]
+      },
+      {
+        Effect = "Allow"
+
+        Action = [
+          "cloudwatch:PutMetricData"
+        ]
+
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "lambda_metrics" {
+
+  name = "${var.resource_prefix}metrics"
+
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [
+      {
+        Effect = "Allow"
+
+        Action = [
+          "cloudwatch:PutMetricData"
+        ]
+
+        Resource = "*"
+      }
+    ]
+  })
+}

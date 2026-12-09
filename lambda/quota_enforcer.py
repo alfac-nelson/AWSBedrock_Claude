@@ -1,152 +1,164 @@
 import json
-import base64
-import gzip
-import time
-import boto3
 import os
+import boto3
+
 from datetime import datetime
+from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
 
-iam = boto3.client('iam')
-logs = boto3.client('logs')
-sns = boto3.client('sns')
+dynamodb = boto3.resource("dynamodb")
+iam = boto3.client("iam")
+sns = boto3.client("sns")
 
-# Read from environment variables
-SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN')
-USAGE_LOG_GROUP = os.environ.get('USAGE_LOG_GROUP')
-USER_QUOTA_WINDOW_HOURS = int(os.environ.get('QUOTA_WINDOW_HOURS', '24'))
+LEDGER_TABLE = os.environ["LEDGER_TABLE"]
+SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 
-# Parse allowed tokens from environment variable (JSON format)
-ALLOWED_TOKENS = json.loads(os.environ.get('ALLOWED_TOKENS', '{}'))
+ledger = dynamodb.Table(LEDGER_TABLE)
+
+POLICY_NAME = "aflac-bedrock-quota-exceeded"
+
 
 def lambda_handler(event, context):
     """
-    Triggered by CloudWatch Subscription Filter.
-    Checks if user exceeded quota and applies deny policy + sends email if needed.
+    Triggered from EventBridge when CloudWatch alarm enters ALARM state.
+    Finds users in the current period that exceeded their budget and blocks them.
     """
-    if not ALLOWED_TOKENS:
-        print("WARNING: No ALLOWED_TOKENS configured in environment variables")
-        return {'statusCode': 200, 'body': 'No quotas configured'}
 
-    # Decode the CloudWatch log data
-    log_data = json.loads(gzip.decompress(base64.b64decode(event['awslogs']['data'])))
+    print("Received event:")
+    print(json.dumps(event))
 
-    for log_event in log_data['logEvents']:
-        message = json.loads(log_event['message'])
+    current_period = datetime.utcnow().strftime("%Y-%m")
 
-        # Extract user from identity.arn
-        identity_arn = message.get('identity', {}).get('arn', '')
-        if not identity_arn:
-            continue
-
-        user = identity_arn.split('/')[-1]
-
-        # Check if this user has a quota
-        if user not in ALLOWED_TOKENS:
-            continue
-
-        # Get user's total token usage
-        allowed = ALLOWED_TOKENS[user]
-        used = get_used_tokens(user)
-
-        print(f"User: {user}, Used: {used}, Allowed: {allowed}")
-
-        # If exceeded, apply deny policy and send email
-        if used >= allowed:
-            print(f"QUOTA EXCEEDED for {user}. Applying deny policy and sending email.")
-            apply_deny_policy(user, used, allowed)
-        else:
-            print(f"User {user} within quota ({used}/{allowed})")
-
-    return {'statusCode': 200}
-
-
-def get_used_tokens(user, window_hours=None):
-    """Query CloudWatch Logs for user's total token usage"""
-    if window_hours is None:
-        window_hours = USER_QUOTA_WINDOW_HOURS
-
-    end = int(time.time())
-    start = end - window_hours * 3600
-
-    query = (
-        f'fields input.inputTokenCount as input_tokens, '
-        f'output.outputTokenCount as output_tokens '
-        f'| filter identity.arn like /{user}/ '
-        f'| stats sum(input_tokens + output_tokens) as total'
+    response = ledger.scan(
+        FilterExpression=Attr("blocked").ne(True)
     )
 
-    qid = logs.start_query(
-        logGroupName=USAGE_LOG_GROUP,
-        startTime=start,
-        endTime=end,
-        queryString=query
-    )['queryId']
+    items = response.get("Items", [])
 
-    # Wait for query to complete
-    for _ in range(30):
-        result = logs.get_query_results(queryId=qid)
-        if result['status'] in ('Complete', 'Failed', 'Cancelled'):
-            break
-        time.sleep(0.5)
+    while "LastEvaluatedKey" in response:
+        response = ledger.scan(
+            FilterExpression=Attr("blocked").ne(True),
+            ExclusiveStartKey=response["LastEvaluatedKey"]
+        )
+        items.extend(response.get("Items", []))
 
-    if not result.get('results') or not result['results']:
-        return 0
+    for item in items:
 
-    return int(float(result['results'][0][0]['value']))
+        if item.get("period") != current_period:
+            continue
 
+        user = item["entity_id"]
 
-def apply_deny_policy(user, used, allowed):
-    """Apply IAM policy to deny Bedrock access and send email notification"""
-    policy_name = 'aflac-bedrock-quota-exceeded'
-    policy_document = {
-        "Version": "2012-10-17",
-        "Statement": [{
-            "Effect": "Deny",
-            "Action": [
-                "bedrock:InvokeModel",
-                "bedrock:InvokeModelWithResponseStream"
-            ],
-            "Resource": "*"
-        }]
+        used = int(
+            item.get(
+                "total_tokens",
+                0
+            )
+        )
+
+        budget = int(
+            item.get(
+                "budget",
+                0
+            )
+        )
+
+        if budget <= 0:
+            continue
+
+        percent_used = (used / budget) * 100
+
+        if percent_used < 100:
+            continue
+
+        enforce_user(
+            user=user,
+            used=used,
+            budget=budget,
+            period=current_period
+        )
+
+    return {
+        "statusCode": 200
     }
 
+
+def enforce_user(user, used, budget, period):
+
     try:
-        # Apply deny policy
+
+        policy = {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Deny",
+                    "Action": [
+                        "bedrock:InvokeModel",
+                        "bedrock:InvokeModelWithResponseStream"
+                    ],
+                    "Resource": "*"
+                }
+            ]
+        }
+
         iam.put_user_policy(
             UserName=user,
-            PolicyName=policy_name,
-            PolicyDocument=json.dumps(policy_document)
+            PolicyName=POLICY_NAME,
+            PolicyDocument=json.dumps(policy)
         )
-        print(f"Applied deny policy to user: {user}")
 
-        # Send email notification
-        email_subject = f"🚫 Bedrock Token Quota Exceeded - {user}"
-        email_message = f"""
-Bedrock Token Quota Exceeded
-=================================
+        print(
+            f"Applied deny policy to {user}"
+        )
 
-User: {user}
-Tokens Consumed: {used:,} tokens
-Tokens Allowed: {allowed:,} tokens
-Time Window: Last {USER_QUOTA_WINDOW_HOURS} hours
-Status: Access to AWS Bedrock has been BLOCKED
-
-Action Required:
-- Contact your administrator to increase quota or reset usage
-- Current deny policy: {policy_name}
-
-To reset quota, run:
-aws iam delete-user-policy --user-name {user} --policy-name {policy_name}
-
-Timestamp: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}
-"""
+        ledger.update_item(
+            Key={
+                "entity_id": user,
+                "period": period
+            },
+            UpdateExpression="""
+                SET
+                    blocked = :true,
+                    blocked_at = :timestamp,
+                    block_reason = :reason
+            """,
+            ExpressionAttributeValues={
+                ":true": True,
+                ":timestamp": datetime.utcnow().isoformat(),
+                ":reason": "QuotaExceeded"
+            }
+        )
 
         sns.publish(
             TopicArn=SNS_TOPIC_ARN,
-            Subject=email_subject,
-            Message=email_message
-        )
-        print(f"Email notification sent for user: {user}")
+            Subject=f"Bedrock Quota Exceeded - {user}",
+            Message=f"""
+User: {user}
 
-    except Exception as e:
-        print(f"Error applying policy or sending email for {user}: {str(e)}")
+Quota exceeded.
+
+Used Tokens: {used:,}
+Allowed Tokens: {budget:,}
+
+AWS Bedrock access has been blocked.
+
+Policy Applied:
+{POLICY_NAME}
+
+Timestamp:
+{datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}
+"""
+        )
+
+        print(
+            f"Notification sent for {user}"
+        )
+
+    except ClientError as e:
+
+        print(
+            f"Failed to block {user}: "
+            f"{str(e)}"
+        )
+
+        raise

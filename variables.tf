@@ -7,7 +7,7 @@ variable "aws_region" {
 variable "aws_profile" {
   description = "AWS CLI profile to use"
   type        = string
-  default     = "aflac"
+  default     = "default"
 }
 
 variable "environment" {
@@ -92,4 +92,104 @@ variable "lambda_memory" {
   description = "Lambda function memory in MB"
   type        = number
   default     = 256
+}
+
+output "usage_processor_name" {
+  description = "Usage Processor Lambda name"
+  value       = aws_lambda_function.usage_processor.function_name
+}
+
+output "usage_processor_arn" {
+  description = "Usage Processor Lambda ARN"
+  value       = aws_lambda_function.usage_processor.arn
+}
+
+output "quota_enforcer_name" {
+  description = "Quota Enforcer Lambda name"
+  value       = aws_lambda_function.quota_enforcer.function_name
+}
+
+output "quota_enforcer_arn" {
+  description = "Quota Enforcer Lambda ARN"
+  value       = aws_lambda_function.quota_enforcer.arn
+}
+
+output "quota_restorer_name" {
+  description = "Quota Restorer Lambda name"
+  value       = aws_lambda_function.quota_restorer.function_name
+}
+
+output "quota_restorer_arn" {
+  description = "Quota Restorer Lambda ARN"
+  value       = aws_lambda_function.quota_restorer.arn
+}
+
+output "usage_ledger_table_name" {
+  description = "Usage Ledger DynamoDB table"
+  value       = aws_dynamodb_table.usage_ledger.name
+}
+
+output "usage_ledger_table_arn" {
+  description = "Usage Ledger DynamoDB table ARN"
+  value       = aws_dynamodb_table.usage_ledger.arn
+}
+
+output "processed_events_table_name" {
+  description = "Processed Events DynamoDB table"
+  value       = aws_dynamodb_table.processed_events.name
+}
+
+output "processed_events_table_arn" {
+  description = "Processed Events DynamoDB table ARN"
+  value       = aws_dynamodb_table.processed_events.arn
+}
+
+output "budgets_table_name" {
+  description = "Budgets DynamoDB table"
+  value       = aws_dynamodb_table.budgets.name
+}
+
+output "budgets_table_arn" {
+  description = "Budgets DynamoDB table ARN"
+  value       = aws_dynamodb_table.budgets.arn
+}
+
+output "quota_alarm_rule_name" {
+  description = "EventBridge rule for quota alarms"
+  value       = aws_cloudwatch_event_rule.quota_alarm.name
+}
+
+output "quota_alarm_rule_arn" {
+  description = "EventBridge rule ARN for quota alarms"
+  value       = aws_cloudwatch_event_rule.quota_alarm.arn
+}
+
+output "monthly_reset_rule_name" {
+  description = "Monthly reset EventBridge rule"
+  value       = aws_cloudwatch_event_rule.monthly_reset.name
+}
+
+output "monthly_reset_rule_arn" {
+  description = "Monthly reset EventBridge rule ARN"
+  value       = aws_cloudwatch_event_rule.monthly_reset.arn
+}
+
+output "quota_alarm_70_arn" {
+  description = "70 percent usage alarm ARN"
+  value       = aws_cloudwatch_metric_alarm.usage_70.arn
+}
+
+output "quota_alarm_90_arn" {
+  description = "90 percent usage alarm ARN"
+  value       = aws_cloudwatch_metric_alarm.usage_90.arn
+}
+
+output "quota_alarm_100_arn" {
+  description = "100 percent usage alarm ARN"
+  value       = aws_cloudwatch_metric_alarm.usage_100.arn
+}
+
+output "bedrock_logging_role_arn" {
+  description = "IAM role used by Bedrock to publish invocation logs"
+  value       = aws_iam_role.bedrock_logging.arn
 }
