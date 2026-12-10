@@ -127,6 +127,15 @@ def process_record(log_event):
         + cache_write_tokens
     )
 
+    # Get budget first (needed for ledger update)
+    budget_item = budgets.get_item(
+        Key={"entity_id": user}
+    ).get("Item", {})
+
+    user_budget = int(
+        budget_item.get("budget", 0)
+    )
+
     ledger.update_item(
         Key={
             "entity_id": user,
@@ -150,7 +159,7 @@ def process_record(log_event):
                 if_not_exists(cache_write_tokens,:z)
                 + :cw,
 
-              budget = 
+              budget =
                 if_not_exists(budget,:budget),
 
               total_tokens =
@@ -159,7 +168,7 @@ def process_record(log_event):
         """,
 
         ExpressionAttributeValues={
-            "budget" : budget,
+            ":budget": user_budget,
             ":z": 0,
             ":i": input_tokens,
             ":o": output_tokens,
@@ -176,10 +185,6 @@ def process_record(log_event):
         }
     ).get("Item", {})
 
-    budget_item = budgets.get_item(
-        Key={"entity_id": user}
-    ).get("Item", {})
-
     used = int(
         usage.get(
             "total_tokens",
@@ -187,18 +192,11 @@ def process_record(log_event):
         )
     )
 
-    budget = int(
-        budget_item.get(
-            "budget",
-            0
-        )
-    )
-
-    if budget == 0:
+    if user_budget == 0:
         return
 
     percent = round(
-        (used / budget) * 100,
+        (used / user_budget) * 100,
         2
     )
 

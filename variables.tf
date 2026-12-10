@@ -7,7 +7,7 @@ variable "aws_region" {
 variable "aws_profile" {
   description = "AWS CLI profile to use"
   type        = string
-  default     = "default"
+  default     = "alfac"
 }
 
 variable "environment" {
@@ -25,7 +25,7 @@ variable "resource_prefix" {
 variable "resource_suffix" {
   description = "Suffix for Terraform-managed resources"
   type        = string
-  default     = "-terraform"
+  default     = "-terraform-test"
 }
 
 variable "project_tag" {
@@ -37,43 +37,43 @@ variable "project_tag" {
 variable "iam_user_name" {
   description = "IAM user name for Bedrock access"
   type        = string
-  default     = "aflac-bedrock-claude-nelson-terraform"
+  default     = "aflac-bedrock-claude-nelson-terraform-test"
 }
 
 variable "lambda_function_name" {
   description = "Lambda function name for quota enforcement"
   type        = string
-  default     = "aflac-quota-enforcer-terraform"
+  default     = "aflac-quota-enforcer-terraform-test"
 }
 
 variable "log_group_name" {
   description = "CloudWatch log group for Bedrock invocations"
   type        = string
-  default     = "aflac-bedrock-claude-terraform"
+  default     = "aflac-bedrock-claude-terraform-test"
 }
 
 variable "sns_topic_name" {
   description = "SNS topic name for quota alerts"
   type        = string
-  default     = "aflac-bedrock-quota-alerts-terraform"
+  default     = "aflac-bedrock-quota-alerts-terraform-test"
 }
 
 variable "dashboard_name" {
   description = "CloudWatch dashboard name"
   type        = string
-  default     = "bedrock-claude-invocation-metrics-terraform"
+  default     = "bedrock-claude-invocation-metrics-terraform-test"
 }
 
 variable "subscription_filter_name" {
   description = "CloudWatch Subscription Filter name"
   type        = string
-  default     = "aflac-token-quota-monitor-terraform"
+  default     = "aflac-token-quota-monitor-terraform-test"
 }
 
 variable "email_address" {
   description = "Email address for SNS notifications"
   type        = string
-  default     = "nelson.retnam@ust.com"
+  default     = "devanand.ts@ust.com"
 }
 
 variable "log_retention_days" {
@@ -94,102 +94,13 @@ variable "lambda_memory" {
   default     = 256
 }
 
-output "usage_processor_name" {
-  description = "Usage Processor Lambda name"
-  value       = aws_lambda_function.usage_processor.function_name
-}
+variable "user_monthly_token_budget" {
+  description = "Monthly token budget per user (total: input + output + cache read + cache write)"
+  type        = number
+  default     = 10000  # 1M tokens for production, override with terraform.tfvars for testing
 
-output "usage_processor_arn" {
-  description = "Usage Processor Lambda ARN"
-  value       = aws_lambda_function.usage_processor.arn
-}
-
-output "quota_enforcer_name" {
-  description = "Quota Enforcer Lambda name"
-  value       = aws_lambda_function.quota_enforcer.function_name
-}
-
-output "quota_enforcer_arn" {
-  description = "Quota Enforcer Lambda ARN"
-  value       = aws_lambda_function.quota_enforcer.arn
-}
-
-output "quota_restorer_name" {
-  description = "Quota Restorer Lambda name"
-  value       = aws_lambda_function.quota_restorer.function_name
-}
-
-output "quota_restorer_arn" {
-  description = "Quota Restorer Lambda ARN"
-  value       = aws_lambda_function.quota_restorer.arn
-}
-
-output "usage_ledger_table_name" {
-  description = "Usage Ledger DynamoDB table"
-  value       = aws_dynamodb_table.usage_ledger.name
-}
-
-output "usage_ledger_table_arn" {
-  description = "Usage Ledger DynamoDB table ARN"
-  value       = aws_dynamodb_table.usage_ledger.arn
-}
-
-output "processed_events_table_name" {
-  description = "Processed Events DynamoDB table"
-  value       = aws_dynamodb_table.processed_events.name
-}
-
-output "processed_events_table_arn" {
-  description = "Processed Events DynamoDB table ARN"
-  value       = aws_dynamodb_table.processed_events.arn
-}
-
-output "budgets_table_name" {
-  description = "Budgets DynamoDB table"
-  value       = aws_dynamodb_table.budgets.name
-}
-
-output "budgets_table_arn" {
-  description = "Budgets DynamoDB table ARN"
-  value       = aws_dynamodb_table.budgets.arn
-}
-
-output "quota_alarm_rule_name" {
-  description = "EventBridge rule for quota alarms"
-  value       = aws_cloudwatch_event_rule.quota_alarm.name
-}
-
-output "quota_alarm_rule_arn" {
-  description = "EventBridge rule ARN for quota alarms"
-  value       = aws_cloudwatch_event_rule.quota_alarm.arn
-}
-
-output "monthly_reset_rule_name" {
-  description = "Monthly reset EventBridge rule"
-  value       = aws_cloudwatch_event_rule.monthly_reset.name
-}
-
-output "monthly_reset_rule_arn" {
-  description = "Monthly reset EventBridge rule ARN"
-  value       = aws_cloudwatch_event_rule.monthly_reset.arn
-}
-
-output "quota_alarm_70_arn" {
-  description = "70 percent usage alarm ARN"
-  value       = aws_cloudwatch_metric_alarm.usage_70.arn
-}
-
-output "quota_alarm_90_arn" {
-  description = "90 percent usage alarm ARN"
-  value       = aws_cloudwatch_metric_alarm.usage_90.arn
-}
-
-output "quota_alarm_100_arn" {
-  description = "100 percent usage alarm ARN"
-  value       = aws_cloudwatch_metric_alarm.usage_100.arn
-}
-
-output "bedrock_logging_role_arn" {
-  description = "IAM role used by Bedrock to publish invocation logs"
-  value       = aws_iam_role.bedrock_logging.arn
+  validation {
+    condition     = var.user_monthly_token_budget > 0
+    error_message = "Budget must be greater than 0"
+  }
 }

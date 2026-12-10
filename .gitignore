@@ -3,12 +3,16 @@
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+!*.tfvars.test
 .terraform/
 .terraform.lock.hcl
 terraform.tfplan
 
 # Lambda zip files
 lambda/*.zip
+
+# Test scripts
+test-scripts/
 
 # OS files
 .DS_Store
