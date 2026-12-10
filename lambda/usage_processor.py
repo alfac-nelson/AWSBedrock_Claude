@@ -9,15 +9,29 @@ from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource("dynamodb")
 cloudwatch = boto3.client("cloudwatch")
-eventbridge = boto3.client("events")
+iam = boto3.client("iam")
+sns = boto3.client("sns")
 
 LEDGER_TABLE = os.environ["LEDGER_TABLE"]
-EVENTS_TABLE = os.environ["EVENTS_TABLE"]
-BUDGET_TABLE = os.environ["BUDGET_TABLE"]
+SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 
 ledger = dynamodb.Table(LEDGER_TABLE)
-events_table = dynamodb.Table(EVENTS_TABLE)
-budgets = dynamodb.Table(BUDGET_TABLE)
+
+POLICY_NAME = "aflac-bedrock-quota-exceeded"
+
+DENY_POLICY = {
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Deny",
+            "Action": [
+                "bedrock:InvokeModel",
+                "bedrock:InvokeModelWithResponseStream"
+            ],
+            "Resource": "*"
+        }
+    ]
+}
 
 
 def lambda_handler(event, context):
@@ -53,13 +67,14 @@ def acquire_record(record_id):
 
     try:
 
-        events_table.put_item(
+        ledger.put_item(
             Item={
-                "record_id": record_id,
+                "entity_id": f"EVENT#{record_id}",
+                "period": "EVENT",
                 "expiry": expiry
             },
             ConditionExpression=
-            "attribute_not_exists(record_id)"
+            "attribute_not_exists(entity_id)"
         )
 
         return True
@@ -127,13 +142,10 @@ def process_record(log_event):
         + cache_write_tokens
     )
 
-    # Get budget first (needed for ledger update)
-    budget_item = budgets.get_item(
-        Key={"entity_id": user}
-    ).get("Item", {})
-
     user_budget = int(
-        budget_item.get("budget", 0)
+        ledger.get_item(
+            Key={"entity_id": user, "period": "BUDGET"}
+        ).get("Item", {}).get("budget", 0)
     )
 
     ledger.update_item(
@@ -159,8 +171,7 @@ def process_record(log_event):
                 if_not_exists(cache_write_tokens,:z)
                 + :cw,
 
-              budget =
-                if_not_exists(budget,:budget),
+              budget = :budget,
 
               total_tokens =
                 if_not_exists(total_tokens,:z)
@@ -215,4 +226,73 @@ def process_record(log_event):
                 "Value": percent
             }
         ]
+    )
+
+    if used >= user_budget:
+        block_user(
+            user=user,
+            period=period,
+            used=used,
+            budget=user_budget
+        )
+
+
+def block_user(user, period, used, budget):
+
+    iam.put_user_policy(
+        UserName=user,
+        PolicyName=POLICY_NAME,
+        PolicyDocument=json.dumps(DENY_POLICY)
+    )
+
+    try:
+
+        ledger.update_item(
+            Key={
+                "entity_id": user,
+                "period": period
+            },
+            UpdateExpression="""
+                SET
+                    blocked = :true,
+                    blocked_at = :timestamp,
+                    block_reason = :reason
+            """,
+            ConditionExpression=
+            "attribute_not_exists(blocked) OR blocked = :false",
+            ExpressionAttributeValues={
+                ":true": True,
+                ":false": False,
+                ":timestamp": datetime.utcnow().isoformat(),
+                ":reason": "QuotaExceeded"
+            }
+        )
+
+    except ClientError as e:
+
+        if (
+            e.response["Error"]["Code"]
+            == "ConditionalCheckFailedException"
+        ):
+            return
+
+        raise
+
+    sns.publish(
+        TopicArn=SNS_TOPIC_ARN,
+        Subject=f"Bedrock Quota Exceeded - {user}",
+        Message=f"""
+User: {user}
+
+Quota exceeded.
+
+Used Tokens: {used:,}
+Allowed Tokens: {budget:,}
+
+AWS Bedrock access has been blocked.
+Ask the admin to raise the budget to restore access.
+
+Timestamp:
+{datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}
+"""
     )

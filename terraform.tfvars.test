@@ -2,7 +2,7 @@
 # Rename to terraform.tfvars to use
 
 aws_region  = "us-east-1"
-aws_profile = "default"
+aws_profile = "alfac"
 
 environment      = "TEST"
 resource_prefix  = "aflac-"
@@ -33,4 +33,4 @@ email_address  = "devanand.ts@ust.com"
 # Average Claude Sonnet request: ~1,000-5,000 tokens
 # This budget allows only 2-3 small requests before blocking
 
-user_monthly_token_budget = 10000  # 10K tokens = ~2-3 requests
+user_monthly_token_budget = 1500  # 10K tokens = ~2-3 requests

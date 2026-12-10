@@ -170,9 +170,7 @@ resource "aws_iam_role_policy" "lambda_ledger" {
         ]
 
         Resource = [
-          aws_dynamodb_table.usage_ledger.arn,
-          aws_dynamodb_table.processed_events.arn,
-          aws_dynamodb_table.budgets.arn
+          aws_dynamodb_table.usage_ledger.arn
         ]
       },
       {
@@ -183,6 +181,27 @@ resource "aws_iam_role_policy" "lambda_ledger" {
         ]
 
         Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "lambda_budget_stream" {
+  name = "${var.resource_prefix}budget-stream"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:DescribeStream",
+          "dynamodb:GetRecords",
+          "dynamodb:GetShardIterator",
+          "dynamodb:ListStreams"
+        ]
+        Resource = aws_dynamodb_table.usage_ledger.stream_arn
       }
     ]
   })

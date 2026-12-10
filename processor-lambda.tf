@@ -17,9 +17,8 @@ resource "aws_lambda_function" "usage_processor" {
 
   environment {
     variables = {
-      LEDGER_TABLE = aws_dynamodb_table.usage_ledger.name
-      BUDGET_TABLE = aws_dynamodb_table.budgets.name
-      EVENTS_TABLE = aws_dynamodb_table.processed_events.name
+      LEDGER_TABLE  = aws_dynamodb_table.usage_ledger.name
+      SNS_TOPIC_ARN = aws_sns_topic.quota_alerts.arn
     }
   }
 }

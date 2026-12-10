@@ -97,7 +97,7 @@ variable "lambda_memory" {
 variable "user_monthly_token_budget" {
   description = "Monthly token budget per user (total: input + output + cache read + cache write)"
   type        = number
-  default     = 10000  # 1M tokens for production, override with terraform.tfvars for testing
+  default     = 1500  # 1M tokens for production, override with terraform.tfvars for testing
 
   validation {
     condition     = var.user_monthly_token_budget > 0

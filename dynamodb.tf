@@ -1,4 +1,7 @@
-# Usage Ledger
+# Single table for usage, per-user budgets, and processed-event markers.
+#   entity_id = <user>,       period = "YYYY-MM"  -> monthly usage row
+#   entity_id = <user>,       period = "BUDGET"   -> monthly token budget
+#   entity_id = "EVENT#<id>", period = "EVENT"    -> dedup marker (expires via TTL)
 resource "aws_dynamodb_table" "usage_ledger" {
   name         = "${var.resource_prefix}usage-ledger"
   billing_mode = "PAY_PER_REQUEST"
@@ -16,46 +19,15 @@ resource "aws_dynamodb_table" "usage_ledger" {
     type = "S"
   }
 
-  tags = {
-    Name = "${var.resource_prefix}usage-ledger"
-  }
-}
-
-# Processed Events
-resource "aws_dynamodb_table" "processed_events" {
-  name         = "${var.resource_prefix}processed-events"
-  billing_mode = "PAY_PER_REQUEST"
-
-  hash_key = "record_id"
-
-  attribute {
-    name = "record_id"
-    type = "S"
-  }
-
   ttl {
     attribute_name = "expiry"
     enabled        = true
   }
 
-  tags = {
-    Name = "${var.resource_prefix}processed-events"
-  }
-}
-
-# Budgets
-resource "aws_dynamodb_table" "budgets" {
-  name         = "${var.resource_prefix}budgets"
-  billing_mode = "PAY_PER_REQUEST"
-
-  hash_key = "entity_id"
-
-  attribute {
-    name = "entity_id"
-    type = "S"
-  }
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
 
   tags = {
-    Name = "${var.resource_prefix}budgets"
+    Name = "${var.resource_prefix}usage-ledger"
   }
 }
