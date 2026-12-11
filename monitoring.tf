@@ -1,3 +1,20 @@
+# SNS Topic for quota alerts
+resource "aws_sns_topic" "quota_alerts" {
+  name = var.sns_topic_name
+
+  tags = {
+    Name        = var.sns_topic_name
+    Description = "SNS topic for Bedrock quota exceeded alerts"
+  }
+}
+
+# SNS Email Subscription
+resource "aws_sns_topic_subscription" "email_subscription" {
+  topic_arn = aws_sns_topic.quota_alerts.arn
+  protocol  = "email"
+  endpoint  = var.email_address
+}
+
 # CloudWatch Log Group for Bedrock invocations
 resource "aws_cloudwatch_log_group" "bedrock_logs" {
   name              = var.log_group_name
@@ -108,4 +125,65 @@ resource "aws_lambda_permission" "allow_cloudwatch_logs" {
   function_name = aws_lambda_function.usage_processor.function_name
   principal     = "logs.amazonaws.com"
   source_arn    = "${aws_cloudwatch_log_group.bedrock_logs.arn}:*"
+}
+
+resource "aws_cloudwatch_metric_alarm" "usage_70" {
+  for_each = toset(var.bedrock_users)
+
+  alarm_name          = "${var.resource_prefix}quota-70-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "UserPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 70
+  alarm_description   = "70 percent quota used"
+
+  dimensions = {
+    User = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "usage_90" {
+  for_each = toset(var.bedrock_users)
+
+  alarm_name          = "${var.resource_prefix}quota-90-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "UserPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 90
+  alarm_description   = "90 percent quota used"
+
+  dimensions = {
+    User = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+# Model invocation logging: Bedrock writes text invocation records (with token counts) to the log group
+resource "aws_bedrock_model_invocation_logging_configuration" "bedrock_logging" {
+  logging_config {
+    text_data_delivery_enabled      = true
+    image_data_delivery_enabled     = false
+    embedding_data_delivery_enabled = false
+    video_data_delivery_enabled     = false
+
+    cloudwatch_config {
+      log_group_name = aws_cloudwatch_log_group.bedrock_logs.name
+      role_arn       = aws_iam_role.bedrock_logging.arn
+    }
+  }
+
+  depends_on = [aws_iam_role_policy.bedrock_logging]
 }
