@@ -1,8 +1,10 @@
 import os
 
 from datetime import datetime
+from decimal import Decimal
 
 import boto3
+from boto3.dynamodb.conditions import Attr
 from boto3.dynamodb.types import TypeDeserializer
 from botocore.exceptions import ClientError
 
@@ -16,30 +18,146 @@ LEDGER_TABLE = os.environ["LEDGER_TABLE"]
 SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 ledger = dynamodb.Table(LEDGER_TABLE)
 
+CONFIG_KEY = {"entity_id": "CONFIG", "period": "SETTINGS"}
+
 POLICY_NAME = "aflac-bedrock-quota-exceeded"
+
+CURRENCY_CODE = None
+COST_PER_TOKEN = None
 
 
 def lambda_handler(event, context):
+
+    global CURRENCY_CODE, COST_PER_TOKEN
 
     for record in event["Records"]:
 
         if record["eventName"] not in ("INSERT", "MODIFY"):
             continue
 
-        image = {
-            key: deserializer.deserialize(value)
-            for key, value in record["dynamodb"]["NewImage"].items()
-        }
+        image = deserialize(record["dynamodb"]["NewImage"])
+        old = deserialize(record["dynamodb"].get("OldImage", {}))
 
-        if image.get("period") != "BUDGET":
+        if image.get("period") == "SETTINGS":
+
+            if record["eventName"] == "MODIFY" and (
+                old.get("currency_code") == image.get("currency_code")
+                and old.get("cost_per_token") == image.get("cost_per_token")
+            ):
+                continue
+
+            CURRENCY_CODE = image["currency_code"]
+            COST_PER_TOKEN = Decimal(str(image["cost_per_token"]))
+            refresh_all_profiles()
             continue
 
-        sync_budget(
-            user=image["entity_id"],
-            budget=int(image.get("budget", 0))
-        )
+        if image.get("period") != "PROFILE":
+            continue
+
+        if record["eventName"] == "MODIFY" and (
+            old.get("budget_tokens") == image.get("budget_tokens")
+        ):
+            continue
+
+        load_config()
+
+        entity_id = image["entity_id"]
+        budget = Decimal(str(image.get("budget_tokens", 0)))
+
+        set_currency_fields(entity_id, budget)
+
+        if entity_id.startswith("TEAM#"):
+            sync_team(
+                team_id=entity_id[len("TEAM#"):],
+                budget=budget,
+                members=image.get("members", [])
+            )
+        else:
+            sync_budget(user=entity_id, budget=budget)
 
     return {"statusCode": 200}
+
+
+def deserialize(image):
+    return {
+        key: deserializer.deserialize(value)
+        for key, value in image.items()
+    }
+
+
+def load_config():
+
+    global CURRENCY_CODE, COST_PER_TOKEN
+
+    config = ledger.get_item(Key=CONFIG_KEY)["Item"]
+    CURRENCY_CODE = config["currency_code"]
+    COST_PER_TOKEN = Decimal(str(config["cost_per_token"]))
+
+
+def set_currency_fields(entity_id, tokens):
+
+    load_config()
+
+    ledger.update_item(
+        Key=profile_key(entity_id),
+        UpdateExpression="SET budget = :b, currency_code = :c",
+        ExpressionAttributeValues={
+            ":b": tokens * COST_PER_TOKEN,
+            ":c": CURRENCY_CODE
+        }
+    )
+
+
+def refresh_all_profiles():
+
+    scan_args = {"FilterExpression": Attr("period").eq("PROFILE")}
+
+    while True:
+
+        response = ledger.scan(**scan_args)
+
+        for item in response.get("Items", []):
+
+            tokens = item.get("budget_tokens")
+
+            if tokens is None:
+                continue
+
+            tokens = Decimal(str(tokens))
+            used_tokens = Decimal(str(item.get("total_tokens", 0)))
+
+            ledger.update_item(
+                Key=profile_key(item["entity_id"]),
+                UpdateExpression="SET budget = :b, currency_code = :c, total_cost = :t",
+                ExpressionAttributeValues={
+                    ":b": tokens * COST_PER_TOKEN,
+                    ":c": CURRENCY_CODE,
+                    ":t": used_tokens * COST_PER_TOKEN
+                }
+            )
+
+        if "LastEvaluatedKey" not in response:
+            break
+
+        scan_args["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+
+def describe(tokens):
+    return f"{tokens:,} tokens ({tokens * COST_PER_TOKEN:,.2f} {CURRENCY_CODE})"
+
+
+def current_month():
+    return datetime.utcnow().strftime("%Y-%m")
+
+
+def current_usage(item):
+    if item.get("usage_month") != current_month():
+        return Decimal(0)
+    return Decimal(str(item.get("total_tokens", 0)))
+
+
+def profile_key(entity_id):
+    return {"entity_id": entity_id, "period": "PROFILE"}
 
 
 def sync_budget(user, budget):
@@ -47,21 +165,12 @@ def sync_budget(user, budget):
     if budget <= 0:
         return
 
-    period = datetime.utcnow().strftime("%Y-%m")
-    key = {"entity_id": user, "period": period}
+    profile = ledger.get_item(Key=profile_key(user)).get("Item")
 
-    usage = ledger.get_item(Key=key).get("Item")
-
-    if not usage:
+    if not profile:
         return
 
-    ledger.update_item(
-        Key=key,
-        UpdateExpression="SET budget = :b",
-        ExpressionAttributeValues={":b": budget}
-    )
-
-    used = int(usage.get("total_tokens", 0))
+    used = current_usage(profile)
 
     cloudwatch.put_metric_data(
         Namespace="BedrockQuota",
@@ -69,13 +178,83 @@ def sync_budget(user, budget):
             {
                 "MetricName": "UserPercentUsed",
                 "Dimensions": [{"Name": "User", "Value": user}],
-                "Value": round((used / budget) * 100, 2)
+                "Value": float(round(used / budget * 100, 2))
+            },
+            {
+                "MetricName": "UserBudgetTokens",
+                "Dimensions": [{"Name": "User", "Value": user}],
+                "Value": float(budget)
             }
         ]
     )
 
-    if not usage.get("blocked") or used >= budget:
+    if not profile.get("blocked") or used >= budget:
         return
+
+    if team_is_blocked(profile):
+        return
+
+    unblock_user(user, used, budget)
+
+
+def sync_team(team_id, budget, members):
+
+    if budget <= 0:
+        return
+
+    key = profile_key(f"TEAM#{team_id}")
+    team = ledger.get_item(Key=key).get("Item")
+
+    if not team or not team.get("blocked"):
+        return
+
+    if current_usage(team) >= budget:
+        return
+
+    ledger.update_item(
+        Key=key,
+        UpdateExpression="SET blocked = :false, restored_at = :t",
+        ExpressionAttributeValues={
+            ":false": False,
+            ":t": datetime.utcnow().isoformat()
+        }
+    )
+
+    for member in members:
+        restore_member(member)
+
+
+def restore_member(user):
+
+    profile = ledger.get_item(Key=profile_key(user)).get("Item")
+
+    if not profile or not profile.get("blocked"):
+        return
+
+    budget = Decimal(str(profile.get("budget_tokens", 0)))
+    used = current_usage(profile)
+
+    if budget <= 0 or used >= budget:
+        return
+
+    unblock_user(user, used, budget)
+
+
+def team_is_blocked(profile):
+
+    team_id = profile.get("team_id")
+
+    if not team_id:
+        return False
+
+    team = ledger.get_item(
+        Key=profile_key(f"TEAM#{team_id}")
+    ).get("Item", {})
+
+    return bool(team.get("blocked"))
+
+
+def unblock_user(user, used, budget):
 
     try:
         iam.delete_user_policy(
@@ -87,7 +266,7 @@ def sync_budget(user, budget):
             raise
 
     ledger.update_item(
-        Key=key,
+        Key=profile_key(user),
         UpdateExpression=
         "SET blocked = :false, restored_at = :t, restore_reason = :r",
         ExpressionAttributeValues={
@@ -103,8 +282,8 @@ def sync_budget(user, budget):
         Message=f"""
 User: {user}
 
-Budget increased to {budget:,} tokens.
-Used Tokens: {used:,}
+Allowed: {describe(budget)}
+Used: {describe(used)}
 
 AWS Bedrock access has been restored.
 

@@ -63,19 +63,12 @@ echo "a) Confirm SNS Email Subscription"
 echo "   Check your email and click the confirmation link"
 echo ""
 
-echo "b) Get IAM Credentials:"
-echo "   Access Key ID:"
-terraform output -raw iam_access_key_id
-echo ""
-echo "   Secret Access Key:"
-terraform output -raw iam_secret_access_key
-echo ""
+echo "b) Get IAM Credentials (per user):"
+terraform output -json iam_access_key_ids
+terraform output -json iam_secret_access_keys
 echo ""
 
-echo "c) Add to ~/.aws/credentials:"
-echo "   [aflac-terraform]"
-echo "   aws_access_key_id = $(terraform output -raw iam_access_key_id)"
-echo "   aws_secret_access_key = <secret_from_above>"
+echo "c) Add each user's keys to ~/.aws/credentials"
 echo ""
 
 echo "d) View Dashboard:"

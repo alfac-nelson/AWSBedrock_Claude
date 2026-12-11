@@ -34,10 +34,23 @@ variable "project_tag" {
   default     = "Pace-Aflac-POC"
 }
 
-variable "iam_user_name" {
-  description = "IAM user name for Bedrock access"
-  type        = string
-  default     = "aflac-bedrock-claude-nelson-terraform-test"
+variable "bedrock_users" {
+  description = "IAM users with Bedrock access. Each gets its own monthly budget."
+  type        = list(string)
+  default = [
+    "aflac-bedrock-claude-boby-terraform-test",
+    "aflac-bedrock-claude-wikky-terraform-test",
+  ]
+}
+
+variable "teams" {
+  description = "Teams with a shared monthly token budget. Each member also keeps a per-user cap."
+  type = map(object({
+    budget          = number
+    per_user_budget = number
+    members         = list(string)
+  }))
+  default = {}
 }
 
 variable "lambda_function_name" {
@@ -94,10 +107,30 @@ variable "lambda_memory" {
   default     = 256
 }
 
+variable "currency_code" {
+  description = "Currency used for cost, budgets and alerts (e.g. JPY, USD)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Z]{3}$", var.currency_code))
+    error_message = "Use a 3-letter ISO currency code, e.g. JPY or USD"
+  }
+}
+
+variable "cost_per_token" {
+  description = "Cost of one token in currency_code. Token limits are converted to currency with this rate"
+  type        = number
+
+  validation {
+    condition     = var.cost_per_token > 0
+    error_message = "cost_per_token must be greater than 0"
+  }
+}
+
 variable "user_monthly_token_budget" {
   description = "Monthly token budget per user (total: input + output + cache read + cache write)"
   type        = number
-  default     = 1500  # 1M tokens for production, override with terraform.tfvars for testing
+  default     = 1500 # 1M tokens for production, override with terraform.tfvars for testing
 
   validation {
     condition     = var.user_monthly_token_budget > 0

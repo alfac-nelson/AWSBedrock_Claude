@@ -1,23 +1,23 @@
 # IAM User Outputs
-output "iam_user_name" {
-  description = "IAM user name for Bedrock access"
-  value       = aws_iam_user.bedrock_user.name
+output "iam_user_names" {
+  description = "IAM user names for Bedrock access"
+  value       = keys(aws_iam_user.bedrock_user)
 }
 
-output "iam_user_arn" {
-  description = "IAM user ARN"
-  value       = aws_iam_user.bedrock_user.arn
+output "iam_user_arns" {
+  description = "IAM user ARNs by user name"
+  value       = { for k, u in aws_iam_user.bedrock_user : k => u.arn }
 }
 
-output "iam_access_key_id" {
-  description = "IAM access key ID (sensitive)"
-  value       = aws_iam_access_key.bedrock_user_key.id
+output "iam_access_key_ids" {
+  description = "IAM access key IDs by user name (sensitive)"
+  value       = { for k, a in aws_iam_access_key.bedrock_user_key : k => a.id }
   sensitive   = true
 }
 
-output "iam_secret_access_key" {
-  description = "IAM secret access key (sensitive)"
-  value       = aws_iam_access_key.bedrock_user_key.secret
+output "iam_secret_access_keys" {
+  description = "IAM secret access keys by user name (sensitive)"
+  value       = { for k, a in aws_iam_access_key.bedrock_user_key : k => a.secret }
   sensitive   = true
 }
 
@@ -93,14 +93,14 @@ output "monthly_reset_rule_arn" {
   value       = aws_cloudwatch_event_rule.monthly_reset.arn
 }
 
-output "quota_alarm_70_arn" {
-  description = "70 percent usage alarm ARN"
-  value       = aws_cloudwatch_metric_alarm.usage_70.arn
+output "quota_alarm_70_arns" {
+  description = "70 percent usage alarm ARNs by user name"
+  value       = { for k, a in aws_cloudwatch_metric_alarm.usage_70 : k => a.arn }
 }
 
-output "quota_alarm_90_arn" {
-  description = "90 percent usage alarm ARN"
-  value       = aws_cloudwatch_metric_alarm.usage_90.arn
+output "quota_alarm_90_arns" {
+  description = "90 percent usage alarm ARNs by user name"
+  value       = { for k, a in aws_cloudwatch_metric_alarm.usage_90 : k => a.arn }
 }
 
 output "bedrock_logging_role_arn" {
@@ -114,11 +114,11 @@ output "vscode_config_instructions" {
   value       = <<-EOT
     To configure VS Code Claude Code:
 
-    1. Get access keys:
-       terraform output -raw iam_access_key_id
-       terraform output -raw iam_secret_access_key
+    1. Get access keys (per user):
+       terraform output -json iam_access_key_ids
+       terraform output -json iam_secret_access_keys
 
-    2. Update ~/.aws/credentials:
+    2. Update ~/.aws/credentials for each user:
        [aflac-terraform]
        aws_access_key_id = <access_key_id>
        aws_secret_access_key = <secret_access_key>

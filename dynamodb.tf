@@ -1,7 +1,7 @@
-# Single table for usage, per-user budgets, and processed-event markers.
-#   entity_id = <user>,       period = "YYYY-MM"  -> monthly usage row
-#   entity_id = <user>,       period = "BUDGET"   -> monthly token budget
-#   entity_id = "EVENT#<id>", period = "EVENT"    -> dedup marker (expires via TTL)
+# Single table for settings, budgets, usage, and processed-event markers.
+#   entity_id = "CONFIG",               period = "SETTINGS" -> currency_code, cost_per_token
+#   entity_id = <user> or "TEAM#<team>", period = "PROFILE"  -> token budget, team, current-month usage
+#   entity_id = "EVENT#<id>",            period = "EVENT"    -> dedup marker (expires via TTL)
 resource "aws_dynamodb_table" "usage_ledger" {
   name         = "${var.resource_prefix}usage-ledger"
   billing_mode = "PAY_PER_REQUEST"

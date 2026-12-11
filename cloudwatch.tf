@@ -49,7 +49,52 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
           region  = var.aws_region
           stacked = false
           view    = "number"
-          title   = "Total Usage (All Users)"
+          title   = "Total Token Usage (All Users)"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 12
+        width  = 24
+        height = 6
+        properties = {
+          metrics = [for user in var.bedrock_users : ["BedrockQuota", "UserBudgetTokens", "User", user]]
+          region  = var.aws_region
+          stat    = "Maximum"
+          period  = 300
+          view    = "table"
+          title   = "Allocated Tokens by User"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 18
+        width  = 24
+        height = 6
+        properties = {
+          metrics = [for team in keys(var.teams) : ["BedrockQuota", "TeamUsageTokens", "Team", team]]
+          region  = var.aws_region
+          stat    = "Maximum"
+          period  = 300
+          view    = "table"
+          title   = "Team Token Usage"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 24
+        width  = 24
+        height = 6
+        properties = {
+          metrics = [for team in keys(var.teams) : ["BedrockQuota", "TeamBudgetTokens", "Team", team]]
+          region  = var.aws_region
+          stat    = "Maximum"
+          period  = 300
+          view    = "table"
+          title   = "Team Allocated Tokens"
         }
       }
     ]
@@ -58,9 +103,9 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
 
 resource "aws_lambda_permission" "allow_cloudwatch_logs" {
 
-  statement_id = "AllowExecutionFromCloudWatch"
-  action = "lambda:InvokeFunction"
+  statement_id  = "AllowExecutionFromCloudWatch"
+  action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.usage_processor.function_name
-  principal = "logs.amazonaws.com"
-  source_arn = "${aws_cloudwatch_log_group.bedrock_logs.arn}:*"
+  principal     = "logs.amazonaws.com"
+  source_arn    = "${aws_cloudwatch_log_group.bedrock_logs.arn}:*"
 }

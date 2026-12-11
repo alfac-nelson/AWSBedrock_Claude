@@ -1,16 +1,18 @@
-# IAM User for Bedrock access
+# IAM users for Bedrock access
 resource "aws_iam_user" "bedrock_user" {
-  name = var.iam_user_name
+  for_each = toset(var.bedrock_users)
+
+  name = each.key
 
   tags = {
-    Name        = var.iam_user_name
+    Name        = each.key
     Description = "IAM user for AWS Bedrock Claude access"
   }
 }
 
-# The quota enforcer's deny policy lives outside Terraform state, so remove it before the user is destroyed
+# The quota deny policy lives outside Terraform state, so remove it before the user is destroyed
 resource "terraform_data" "clear_quota_deny" {
-  for_each = toset([var.iam_user_name])
+  for_each = toset(var.bedrock_users)
 
   triggers_replace = {
     user    = each.key
@@ -27,15 +29,19 @@ resource "terraform_data" "clear_quota_deny" {
   }
 }
 
-# IAM Access Key for the user
+# IAM access keys, one per user
 resource "aws_iam_access_key" "bedrock_user_key" {
-  user = aws_iam_user.bedrock_user.name
+  for_each = aws_iam_user.bedrock_user
+
+  user = each.value.name
 }
 
-# IAM Policy for Bedrock invoke permissions
+# IAM Policy for Bedrock invoke permissions, one per user
 resource "aws_iam_user_policy" "bedrock_invoke" {
+  for_each = aws_iam_user.bedrock_user
+
   name = "${var.resource_prefix}bedrock-claude-invoke"
-  user = aws_iam_user.bedrock_user.name
+  user = each.value.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -122,7 +128,7 @@ resource "aws_iam_role_policy" "lambda_iam_modify" {
           "iam:PutUserPolicy",
           "iam:DeleteUserPolicy"
         ]
-        Resource = aws_iam_user.bedrock_user.arn
+        Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:user/*"
       }
     ]
   })

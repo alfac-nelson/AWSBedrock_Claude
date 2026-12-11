@@ -6,15 +6,15 @@ resource "aws_cloudwatch_event_rule" "monthly_reset" {
 
 resource "aws_cloudwatch_event_target" "restorer" {
 
-  rule = aws_cloudwatch_event_rule.monthly_reset.name
+  rule      = aws_cloudwatch_event_rule.monthly_reset.name
   target_id = "quota-restorer"
-  arn = aws_lambda_function.quota_restorer.arn
+  arn       = aws_lambda_function.quota_restorer.arn
 }
 
 resource "aws_lambda_permission" "restorer_event" {
 
-  statement_id = "AllowEventBridgeMonthlyReset"
-  action = "lambda:InvokeFunction"
+  statement_id  = "AllowEventBridgeMonthlyReset"
+  action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.quota_restorer.function_name
 
   principal = "events.amazonaws.com"
