@@ -7,6 +7,7 @@
 .terraform/
 .terraform.lock.hcl
 terraform.tfplan
+tfplan
 
 # Lambda zip files
 lambda/*.zip
