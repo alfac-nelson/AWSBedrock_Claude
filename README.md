@@ -64,10 +64,7 @@ cd C:\my\bedrock_claude\Terraform
 ### 2. Configure Variables
 
 ```bash
-# Copy example variables
-cp terraform.tfvars.example terraform.tfvars
-
-# Edit terraform.tfvars with your settings
+# Create terraform.tfvars with your settings (names and defaults are in variables.tf)
 notepad terraform.tfvars
 ```
 
@@ -336,7 +333,7 @@ Type `yes` when prompted.
 Terraform/
 ├── main.tf                 # Provider configuration
 ├── variables.tf            # Variable definitions
-├── terraform.tfvars        # Variable values (create from .example)
+├── terraform.tfvars        # Variable values (you create this)
 ├── outputs.tf              # Output values
 ├── iam.tf                  # IAM users, roles, policies
 ├── lambda.tf               # Lambda function
