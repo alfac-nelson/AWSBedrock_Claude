@@ -115,10 +115,7 @@ pip install boto3
 ```
 
 ### 4.2 Run Test Script
-```bash
-cd test-scripts
-python trigger_quota.py
-```
+The `test-scripts/` helpers have been removed. Send Bedrock requests as the test user with the AWS CLI or SDK until the quota is exceeded, then confirm the deny policy is applied in the next section.
 
 ### Expected Output:
 ```
@@ -241,14 +238,7 @@ except Exception as e:
 
 ## Step 7: Manual Restore (For Testing)
 
-To restore access without waiting for monthly reset:
-
-```bash
-cd test-scripts
-python restore_user.py
-```
-
-Or manually:
+To restore access without waiting for monthly reset, run these commands:
 ```bash
 # Remove deny policy
 aws iam delete-user-policy \
