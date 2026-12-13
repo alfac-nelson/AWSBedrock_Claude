@@ -1,18 +1,16 @@
-# IAM users for Bedrock access
+# IAM User for Bedrock access
 resource "aws_iam_user" "bedrock_user" {
-  for_each = toset(var.bedrock_users)
-
-  name = each.key
+  name = var.iam_user_name
 
   tags = {
-    Name        = each.key
+    Name        = var.iam_user_name
     Description = "IAM user for AWS Bedrock Claude access"
   }
 }
 
-# The quota deny policy lives outside Terraform state, so remove it before the user is destroyed
+# The quota enforcer's deny policy lives outside Terraform state, so remove it before the user is destroyed
 resource "terraform_data" "clear_quota_deny" {
-  for_each = toset(var.bedrock_users)
+  for_each = toset([var.iam_user_name])
 
   triggers_replace = {
     user    = each.key
@@ -29,19 +27,15 @@ resource "terraform_data" "clear_quota_deny" {
   }
 }
 
-# IAM access keys, one per user
+# IAM Access Key for the user
 resource "aws_iam_access_key" "bedrock_user_key" {
-  for_each = aws_iam_user.bedrock_user
-
-  user = each.value.name
+  user = aws_iam_user.bedrock_user.name
 }
 
-# IAM Policy for Bedrock invoke permissions, one per user
+# IAM Policy for Bedrock invoke permissions
 resource "aws_iam_user_policy" "bedrock_invoke" {
-  for_each = aws_iam_user.bedrock_user
-
   name = "${var.resource_prefix}bedrock-claude-invoke"
-  user = each.value.name
+  user = aws_iam_user.bedrock_user.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -107,14 +101,7 @@ resource "aws_iam_role_policy" "lambda_logs_query" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = [
-          for name in [
-            var.lambda_function_name,
-            "${var.resource_prefix}usage-processor",
-            "${var.resource_prefix}budget-sync",
-            "${var.resource_prefix}quota-restorer"
-          ] : "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${name}:*"
-        ]
+        Resource = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.lambda_function_name}:*"
       }
     ]
   })
@@ -135,7 +122,7 @@ resource "aws_iam_role_policy" "lambda_iam_modify" {
           "iam:PutUserPolicy",
           "iam:DeleteUserPolicy"
         ]
-        Resource = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:user/*"
+        Resource = aws_iam_user.bedrock_user.arn
       }
     ]
   })
@@ -156,131 +143,6 @@ resource "aws_iam_role_policy" "lambda_sns_publish" {
           "sns:Publish"
         ]
         Resource = aws_sns_topic.quota_alerts.arn
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "lambda_ledger" {
-
-  name = "${var.resource_prefix}ledger"
-
-  role = aws_iam_role.lambda_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-
-    Statement = [
-      {
-        Effect = "Allow"
-
-        Action = [
-          "dynamodb:GetItem",
-          "dynamodb:PutItem",
-          "dynamodb:UpdateItem",
-          "dynamodb:Query",
-          "dynamodb:Scan"
-        ]
-
-        Resource = [
-          aws_dynamodb_table.usage_ledger.arn
-        ]
-      },
-      {
-        Effect = "Allow"
-
-        Action = [
-          "cloudwatch:PutMetricData"
-        ]
-
-        Resource = "*"
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "lambda_budget_stream" {
-  name = "${var.resource_prefix}budget-stream"
-  role = aws_iam_role.lambda_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "dynamodb:DescribeStream",
-          "dynamodb:GetRecords",
-          "dynamodb:GetShardIterator",
-          "dynamodb:ListStreams"
-        ]
-        Resource = aws_dynamodb_table.usage_ledger.stream_arn
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "lambda_metrics" {
-
-  name = "${var.resource_prefix}metrics"
-
-  role = aws_iam_role.lambda_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-
-    Statement = [
-      {
-        Effect = "Allow"
-
-        Action = [
-          "cloudwatch:PutMetricData"
-        ]
-
-        Resource = "*"
-      }
-    ]
-  })
-}
-
-# IAM role that lets Amazon Bedrock write model invocation logs to CloudWatch
-resource "aws_iam_role" "bedrock_logging" {
-  name = "${var.resource_prefix}bedrock-logging${var.resource_suffix}"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Principal = {
-          Service = "bedrock.amazonaws.com"
-        }
-        Action = "sts:AssumeRole"
-        Condition = {
-          StringEquals = {
-            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
-          }
-        }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "bedrock_logging" {
-  name = "${var.resource_prefix}bedrock-logging-write"
-  role = aws_iam_role.bedrock_logging.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "WriteInvocationLogs"
-        Effect = "Allow"
-        Action = [
-          "logs:CreateLogStream",
-          "logs:PutLogEvents"
-        ]
-        Resource = "${aws_cloudwatch_log_group.bedrock_logs.arn}:*"
       }
     ]
   })
