@@ -10,16 +10,8 @@ echo ""
 
 # Check if terraform.tfvars exists
 if [ ! -f "terraform.tfvars" ]; then
-    echo "⚠️  terraform.tfvars not found!"
-    echo "Creating from terraform.tfvars.example..."
-    cp terraform.tfvars.example terraform.tfvars
-    echo "✅ Created terraform.tfvars"
-    echo ""
-    echo "⚠️  Please edit terraform.tfvars with your settings:"
-    echo "   - email_address"
-    echo "   - Other variables as needed"
-    echo ""
-    read -p "Press Enter after editing terraform.tfvars..."
+    echo "❌ terraform.tfvars not found. Create it with your settings (see variables.tf for names and defaults)."
+    exit 1
 fi
 
 # Initialize Terraform

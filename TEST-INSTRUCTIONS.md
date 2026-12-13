@@ -20,10 +20,7 @@ This guide walks you through testing the Bedrock quota enforcement system with a
 ```bash
 cd Aflac-nelson/BedrockClaude
 
-# Rename test config to active config
-cp terraform.tfvars.test terraform.tfvars
-
-# Or edit terraform.tfvars and set:
+# Edit terraform.tfvars and set:
 # user_monthly_token_budget = 10000
 ```
 
@@ -131,7 +128,7 @@ BEDROCK QUOTA TEST - Triggering Enforcement
 Model: anthropic.claude-sonnet-4-20250514
 Profile: aflac-terraform
 Region: us-east-1
-Budget: 10,000 tokens (from terraform.tfvars.test)
+Budget: 10,000 tokens (from terraform.tfvars)
 ======================================================================
 
 [Request 1] Invoking model at 14:23:45...

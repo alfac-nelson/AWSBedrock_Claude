@@ -46,9 +46,8 @@ variable "bedrock_users" {
 variable "teams" {
   description = "Teams with a shared monthly token budget. Each member also keeps a per-user cap."
   type = map(object({
-    budget          = number
-    per_user_budget = number
-    members         = list(string)
+    budget  = number
+    members = map(number)
   }))
   default = {}
 }

@@ -46,72 +46,13 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
         x      = 0
         y      = 0
         width  = 24
-        height = 6
+        height = 8
         properties = {
-          query   = "SOURCE \"${var.log_group_name}\" \n| fields @timestamp, identity.arn, input.inputTokenCount, output.outputTokenCount\n| filter schemaType = \"ModelInvocationLog\"\n| stats \n    count(*) as Invocations,\n    sum(input.inputTokenCount) as InputTokens,\n    sum(output.outputTokenCount) as OutputTokens,\n    sum(input.inputTokenCount + output.outputTokenCount) as UsageTotalTokens\n  by identity.arn"
+          query   = "SOURCE \"/aws/lambda/${var.resource_prefix}usage-processor\" \n| stats\n    latest(invocations) as Invocations,\n    latest(usage) as UsedOfAllowed,\n    latest(total_tokens) / latest(user_allowed) * 100 as PercentUsed,\n    latest(user_allowed) - latest(total_tokens) as RemainingTokens,\n    latest(cost) as Cost,\n    latest(team) as Team,\n    latest(team_usage) as TeamUsedOfAllowed\n  by user\n| sort user"
           region  = var.aws_region
           stacked = false
           view    = "table"
-          title   = "Token Usage by User"
-        }
-      },
-      {
-        type   = "log"
-        x      = 0
-        y      = 6
-        width  = 24
-        height = 6
-        properties = {
-          query   = "SOURCE \"${var.log_group_name}\" \n| fields @timestamp, identity.arn, input.inputTokenCount, output.outputTokenCount\n| filter schemaType = \"ModelInvocationLog\"\n| stats \n    count(*) as Invocations,\n    sum(input.inputTokenCount) as InputTokens,\n    sum(output.outputTokenCount) as OutputTokens,\n    sum(input.inputTokenCount + output.outputTokenCount) as UsageTotalTokens"
-          region  = var.aws_region
-          stacked = false
-          view    = "number"
-          title   = "Total Token Usage (All Users)"
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 12
-        width  = 24
-        height = 6
-        properties = {
-          metrics = [for user in var.bedrock_users : ["BedrockQuota", "UserBudgetTokens", "User", user]]
-          region  = var.aws_region
-          stat    = "Maximum"
-          period  = 300
-          view    = "table"
-          title   = "Allocated Tokens by User"
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 18
-        width  = 24
-        height = 6
-        properties = {
-          metrics = [for team in keys(var.teams) : ["BedrockQuota", "TeamUsageTokens", "Team", team]]
-          region  = var.aws_region
-          stat    = "Maximum"
-          period  = 300
-          view    = "table"
-          title   = "Team Token Usage"
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 24
-        width  = 24
-        height = 6
-        properties = {
-          metrics = [for team in keys(var.teams) : ["BedrockQuota", "TeamBudgetTokens", "Team", team]]
-          region  = var.aws_region
-          stat    = "Maximum"
-          period  = 300
-          view    = "table"
-          title   = "Team Allocated Tokens"
+          title   = "Token Usage and Cost by User (this month, ${var.currency_code})"
         }
       }
     ]

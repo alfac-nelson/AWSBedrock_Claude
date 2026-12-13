@@ -64,6 +64,11 @@ def lambda_handler(event, context):
         entity_id = image["entity_id"]
         budget = Decimal(str(image.get("budget_tokens", 0)))
 
+        exceeded = team_limit_exceeded(entity_id, budget, image)
+        if exceeded:
+            revert_change(entity_id, record["eventName"], old, exceeded)
+            continue
+
         set_currency_fields(entity_id, budget)
 
         if entity_id.startswith("TEAM#"):
@@ -92,6 +97,75 @@ def load_config():
     config = ledger.get_item(Key=CONFIG_KEY)["Item"]
     CURRENCY_CODE = config["currency_code"]
     COST_PER_TOKEN = Decimal(str(config["cost_per_token"]))
+
+
+def team_limit_exceeded(entity_id, budget, image):
+
+    if entity_id.startswith("TEAM#"):
+        team_entity = entity_id
+        team_budget = budget
+    else:
+        team_id = image.get("team_id")
+        if not team_id:
+            return None
+        team_entity = f"TEAM#{team_id}"
+        team_budget = None
+
+    team = ledger.get_item(Key=profile_key(team_entity)).get("Item")
+
+    if not team:
+        return None
+
+    if team_budget is None:
+        team_budget = Decimal(str(team.get("budget_tokens", 0)))
+
+    total = Decimal(0)
+
+    for member in team.get("members", []):
+        if member == entity_id:
+            total += budget
+            continue
+        profile = ledger.get_item(Key=profile_key(member)).get("Item", {})
+        total += Decimal(str(profile.get("budget_tokens", 0)))
+
+    if total <= team_budget:
+        return None
+
+    return team_entity, team_budget, total
+
+
+def revert_change(entity_id, event_name, old, exceeded):
+
+    team_entity, team_budget, total = exceeded
+
+    if event_name == "INSERT":
+        ledger.delete_item(Key=profile_key(entity_id))
+    else:
+        ledger.update_item(
+            Key=profile_key(entity_id),
+            UpdateExpression="SET budget_tokens = :o",
+            ExpressionAttributeValues={":o": old["budget_tokens"]}
+        )
+
+    team_name = team_entity[len("TEAM#"):]
+
+    sns.publish(
+        TopicArn=SNS_TOPIC_ARN,
+        Subject=f"Bedrock Team Limit Exceeded - Reverted - {team_name}"[:100],
+        Message=f"""
+Change to {entity_id} was reverted.
+
+Team: {team_name}
+Team budget: {team_budget:,} tokens
+Sum of member limits after change: {total:,} tokens
+
+Member limits must add up to no more than the team budget.
+Edit the team budget or member limits so they fit, then apply the change again.
+
+Timestamp:
+{datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}
+"""
+    )
 
 
 def set_currency_fields(entity_id, tokens):

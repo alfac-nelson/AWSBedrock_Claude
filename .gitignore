@@ -2,8 +2,6 @@
 *.tfstate
 *.tfstate.*
 *.tfvars
-!*.tfvars.example
-!*.tfvars.test
 .terraform/
 .terraform.lock.hcl
 terraform.tfplan

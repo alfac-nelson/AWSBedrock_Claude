@@ -35,7 +35,7 @@ resource "aws_dynamodb_table" "usage_ledger" {
 locals {
   team_member_token_budgets = merge([
     for name, team in var.teams : {
-      for member in team.members : member => team.per_user_budget
+      for member, limit in team.members : member => limit
     }
   ]...)
 
@@ -46,7 +46,7 @@ locals {
 
   team_membership = merge([
     for name, team in var.teams : {
-      for member in team.members : member => name
+      for member in keys(team.members) : member => name
     }
   ]...)
 }
@@ -63,12 +63,17 @@ resource "aws_dynamodb_table_item" "team_budget" {
     entity_id     = { S = "TEAM#${each.key}" }
     period        = { S = "PROFILE" }
     budget_tokens = { N = tostring(each.value.budget) }
-    members       = { L = [for member in each.value.members : { S = member }] }
+    members       = { L = [for member in keys(each.value.members) : { S = member }] }
     type          = { S = "team" }
   })
 
   lifecycle {
     ignore_changes = [item]
+
+    precondition {
+      condition     = sum(concat([0], values(each.value.members))) <= each.value.budget
+      error_message = "Team ${each.key} budget is ${each.value.budget}, but member limits add up to ${sum(concat([0], values(each.value.members)))}. Reduce member limits by ${sum(concat([0], values(each.value.members))) - each.value.budget}."
+    }
   }
 }
 

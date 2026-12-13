@@ -107,7 +107,14 @@ resource "aws_iam_role_policy" "lambda_logs_query" {
           "logs:CreateLogStream",
           "logs:PutLogEvents"
         ]
-        Resource = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.lambda_function_name}:*"
+        Resource = [
+          for name in [
+            var.lambda_function_name,
+            "${var.resource_prefix}usage-processor",
+            "${var.resource_prefix}budget-sync",
+            "${var.resource_prefix}quota-restorer"
+          ] : "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${name}:*"
+        ]
       }
     ]
   })

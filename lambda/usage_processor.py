@@ -182,18 +182,12 @@ def process_record(log_event):
         UpdateExpression="""
             SET currency_code = :cur
             ADD
-              input_tokens :i,
-              output_tokens :o,
-              cache_read_tokens :cr,
-              cache_write_tokens :cw,
+              invocations :one,
               total_tokens :t
         """,
         ExpressionAttributeValues={
             ":cur": CURRENCY_CODE,
-            ":i": input_tokens,
-            ":o": output_tokens,
-            ":cr": cache_read_tokens,
-            ":cw": cache_write_tokens,
+            ":one": 1,
             ":t": total
         },
         ReturnValues="ALL_NEW"
@@ -206,6 +200,22 @@ def process_record(log_event):
         UpdateExpression="SET total_cost = :c",
         ExpressionAttributeValues={":c": used * COST_PER_TOKEN}
     )
+
+    team_id = profile.get("team_id")
+
+    if team_id:
+        charge_team(team_id, month, total)
+
+    print(json.dumps({
+        "user": user,
+        "team": team_id,
+        "invocations": int(updated.get("invocations", 0)),
+        "total_tokens": int(used),
+        "user_allowed": int(budget),
+        "usage": f"{int(used)}/{int(budget)}",
+        "cost": float(round(used * COST_PER_TOKEN, 2)),
+        "currency": CURRENCY_CODE
+    }))
 
     cloudwatch.put_metric_data(
         Namespace="BedrockQuota",
@@ -226,11 +236,6 @@ def process_record(log_event):
     if used >= budget:
         block_user(user=user, used=used, budget=budget, reason="QuotaExceeded")
 
-    team_id = profile.get("team_id")
-
-    if team_id:
-        charge_team(team_id, month, total)
-
 
 def roll_over(key, month):
 
@@ -241,10 +246,7 @@ def roll_over(key, month):
             UpdateExpression="""
                 SET
                   usage_month = :m,
-                  input_tokens = :z,
-                  output_tokens = :z,
-                  cache_read_tokens = :z,
-                  cache_write_tokens = :z,
+                  invocations = :z,
                   total_tokens = :z,
                   total_cost = :z
             """,
@@ -317,6 +319,13 @@ def charge_team(team_id, month, tokens):
             members=team.get("members", [])
         )
 
+    for member in team.get("members", []):
+        print(json.dumps({
+            "user": member,
+            "team": team_id,
+            "team_usage": f"{int(team_used)}/{int(team_budget)}"
+        }))
+
 
 def block_team(team_id, used, budget, members):
 
@@ -324,13 +333,12 @@ def block_team(team_id, used, budget, members):
 
         ledger.update_item(
             Key=profile_key(f"TEAM#{team_id}"),
-            UpdateExpression="SET blocked = :true, blocked_at = :timestamp",
+            UpdateExpression="SET blocked = :true",
             ConditionExpression=
             "attribute_not_exists(blocked) OR blocked = :false",
             ExpressionAttributeValues={
                 ":true": True,
-                ":false": False,
-                ":timestamp": datetime.utcnow().isoformat()
+                ":false": False
             }
         )
 
@@ -371,19 +379,12 @@ def block_user(user, used, budget, reason):
 
         ledger.update_item(
             Key=profile_key(user),
-            UpdateExpression="""
-                SET
-                    blocked = :true,
-                    blocked_at = :timestamp,
-                    block_reason = :reason
-            """,
+            UpdateExpression="SET blocked = :true",
             ConditionExpression=
             "attribute_not_exists(blocked) OR blocked = :false",
             ExpressionAttributeValues={
                 ":true": True,
-                ":false": False,
-                ":timestamp": datetime.utcnow().isoformat(),
-                ":reason": reason
+                ":false": False
             }
         )
 
