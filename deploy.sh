@@ -10,8 +10,16 @@ echo ""
 
 # Check if terraform.tfvars exists
 if [ ! -f "terraform.tfvars" ]; then
-    echo "❌ terraform.tfvars not found. Create it with your settings (see variables.tf for names and defaults)."
-    exit 1
+    echo "⚠️  terraform.tfvars not found!"
+    echo "Creating from terraform.tfvars.example..."
+    cp terraform.tfvars.example terraform.tfvars
+    echo "✅ Created terraform.tfvars"
+    echo ""
+    echo "⚠️  Please edit terraform.tfvars with your settings:"
+    echo "   - email_address"
+    echo "   - Other variables as needed"
+    echo ""
+    read -p "Press Enter after editing terraform.tfvars..."
 fi
 
 # Initialize Terraform
@@ -55,12 +63,19 @@ echo "a) Confirm SNS Email Subscription"
 echo "   Check your email and click the confirmation link"
 echo ""
 
-echo "b) Get IAM Credentials (per user):"
-terraform output -json iam_access_key_ids
-terraform output -json iam_secret_access_keys
+echo "b) Get IAM Credentials:"
+echo "   Access Key ID:"
+terraform output -raw iam_access_key_id
+echo ""
+echo "   Secret Access Key:"
+terraform output -raw iam_secret_access_key
+echo ""
 echo ""
 
-echo "c) Add each user's keys to ~/.aws/credentials"
+echo "c) Add to ~/.aws/credentials:"
+echo "   [aflac-terraform]"
+echo "   aws_access_key_id = $(terraform output -raw iam_access_key_id)"
+echo "   aws_secret_access_key = <secret_from_above>"
 echo ""
 
 echo "d) View Dashboard:"

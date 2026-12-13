@@ -10,7 +10,7 @@
 ## Deployment Steps
 
 ### 1. Configure Variables
-- [ ] Create `terraform.tfvars` with your settings
+- [ ] Copy `terraform.tfvars.example` to `terraform.tfvars`
 - [ ] Update `email_address` in terraform.tfvars
 - [ ] Review the initial token limit in `lambda.tf` (100 for the Terraform user; change it later in the Lambda console)
 - [ ] Review other variables
