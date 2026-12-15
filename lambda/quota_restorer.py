@@ -81,13 +81,41 @@ def lambda_handler(event, context):
 
     for item in blocked_items:
 
-        restore_user(item)
+        if item["entity_id"].startswith("TEAM#"):
+            restore_team(item)
+        else:
+            restore_user(item)
 
     return {
         "statusCode": 200,
         "users_restored":
         len(blocked_items)
     }
+
+
+def restore_team(item):
+
+    team_entity = item["entity_id"]
+
+    ledger.update_item(
+        Key={
+            "entity_id": team_entity,
+            "period": item["period"]
+        },
+        UpdateExpression="""
+            SET
+                blocked = :false,
+                restored_at = :timestamp,
+                restore_reason = :reason
+        """,
+        ExpressionAttributeValues={
+            ":false": False,
+            ":timestamp": datetime.utcnow().isoformat(),
+            ":reason": "MonthlyReset"
+        }
+    )
+
+    publish_blocked(team_entity, False)
 
 
 def restore_user(item):

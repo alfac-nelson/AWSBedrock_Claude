@@ -235,11 +235,11 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
         height = 6
         properties = {
           metrics = [
-            [{ expression = "FILL(SEARCH('{BedrockQuota,User} MetricName=\"Blocked\"', 'Maximum', 300), REPEAT)", id = "e1" }]
+            [{ expression = "FILL(SEARCH('{BedrockQuota,User} MetricName=\"Blocked\"', 'Maximum', 60), REPEAT)", id = "e1" }]
           ]
           view   = "singleValue"
           region = var.aws_region
-          period = 300
+          period = 60
           title  = "User status (1 = blocked, 0 = active)"
         }
       },
@@ -251,11 +251,11 @@ resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
         height = 6
         properties = {
           metrics = [
-            [{ expression = "FILL(SEARCH('{BedrockQuota,Team} MetricName=\"Blocked\"', 'Maximum', 300), REPEAT)", id = "e1" }]
+            [{ expression = "FILL(SEARCH('{BedrockQuota,Team} MetricName=\"Blocked\"', 'Maximum', 60), REPEAT)", id = "e1" }]
           ]
           view   = "singleValue"
           region = var.aws_region
-          period = 300
+          period = 60
           title  = "Team status (1 = blocked)"
         }
       },
@@ -337,6 +337,94 @@ resource "aws_cloudwatch_metric_alarm" "usage_90" {
 
   dimensions = {
     User = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "usage_100" {
+  for_each = toset(var.bedrock_users)
+
+  alarm_name          = "${var.resource_prefix}quota-100-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "UserPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 100
+  alarm_description   = "100 percent quota used"
+
+  dimensions = {
+    User = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "team_usage_70" {
+  for_each = var.teams
+
+  alarm_name          = "${var.resource_prefix}team-quota-70-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "TeamPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 70
+  alarm_description   = "70 percent team quota used"
+
+  dimensions = {
+    Team = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "team_usage_90" {
+  for_each = var.teams
+
+  alarm_name          = "${var.resource_prefix}team-quota-90-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "TeamPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 90
+  alarm_description   = "90 percent team quota used"
+
+  dimensions = {
+    Team = each.key
+  }
+
+  alarm_actions = [
+    aws_sns_topic.quota_alerts.arn
+  ]
+}
+
+resource "aws_cloudwatch_metric_alarm" "team_usage_100" {
+  for_each = var.teams
+
+  alarm_name          = "${var.resource_prefix}team-quota-100-${each.key}"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  evaluation_periods  = 1
+  metric_name         = "TeamPercentUsed"
+  namespace           = "BedrockQuota"
+  period              = 300
+  statistic           = "Maximum"
+  threshold           = 100
+  alarm_description   = "100 percent team quota used"
+
+  dimensions = {
+    Team = each.key
   }
 
   alarm_actions = [

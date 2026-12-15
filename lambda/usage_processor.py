@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource("dynamodb")
+dynamodb_client = boto3.client("dynamodb")
 cloudwatch = boto3.client("cloudwatch")
 iam = boto3.client("iam")
 sns = boto3.client("sns")
@@ -45,17 +46,16 @@ def lambda_handler(event, context):
 
     for log_event in payload["logEvents"]:
 
-        record_id = log_event["id"]
-
-        if not acquire_record(record_id):
-            continue
-
-        process_record(log_event)
+        process_record(log_event["id"], log_event)
 
     return {"statusCode": 200}
 
 
-def acquire_record(record_id):
+def typed(key):
+    return {k: {"S": v} for k, v in key.items()}
+
+
+def count_usage(record_id, user, team_id, month, tokens):
 
     expiry = int(
         (
@@ -64,29 +64,84 @@ def acquire_record(record_id):
         ).timestamp()
     )
 
-    try:
+    user_key = profile_key(user)
+    team_key = profile_key(f"TEAM#{team_id}") if team_id else None
 
-        ledger.put_item(
-            Item={
-                "entity_id": f"EVENT#{record_id}",
-                "period": "EVENT",
-                "expiry": expiry
+    for _ in range(3):
+
+        items = [
+            {
+                "Put": {
+                    "TableName": LEDGER_TABLE,
+                    "Item": {
+                        "entity_id": {"S": f"EVENT#{record_id}"},
+                        "period": {"S": "EVENT"},
+                        "expiry": {"N": str(expiry)}
+                    },
+                    "ConditionExpression":
+                    "attribute_not_exists(entity_id)"
+                }
             },
-            ConditionExpression=
-            "attribute_not_exists(entity_id)"
-        )
+            {
+                "Update": {
+                    "TableName": LEDGER_TABLE,
+                    "Key": typed(user_key),
+                    "UpdateExpression":
+                    "ADD invocations :one, total_tokens :t",
+                    "ConditionExpression": "usage_month = :m",
+                    "ExpressionAttributeValues": {
+                        ":one": {"N": "1"},
+                        ":t": {"N": str(tokens)},
+                        ":m": {"S": month}
+                    }
+                }
+            }
+        ]
 
-        return True
+        if team_key:
+            items.append({
+                "Update": {
+                    "TableName": LEDGER_TABLE,
+                    "Key": typed(team_key),
+                    "UpdateExpression": "ADD total_tokens :t",
+                    "ConditionExpression": "usage_month = :m",
+                    "ExpressionAttributeValues": {
+                        ":t": {"N": str(tokens)},
+                        ":m": {"S": month}
+                    }
+                }
+            })
 
-    except ClientError as e:
+        try:
 
-        if (
-            e.response["Error"]["Code"]
-            == "ConditionalCheckFailedException"
-        ):
-            return False
+            dynamodb_client.transact_write_items(
+                TransactItems=items
+            )
 
-        raise
+            return True
+
+        except ClientError as e:
+
+            if (
+                e.response["Error"]["Code"]
+                != "TransactionCanceledException"
+            ):
+                raise
+
+            reasons = [
+                r.get("Code")
+                for r in e.response.get("CancellationReasons", [])
+            ]
+
+            if reasons and reasons[0] == "ConditionalCheckFailed":
+                return False
+
+            roll_over(user_key, month)
+
+            if team_key:
+                roll_over(team_key, month)
+
+    raise RuntimeError(f"Could not count record {record_id}")
 
 
 def profile_key(entity_id):
@@ -101,7 +156,7 @@ def describe(tokens):
     return f"{tokens:,} tokens"
 
 
-def process_record(log_event):
+def process_record(record_id, log_event):
 
     message = json.loads(
         log_event["message"]
@@ -162,28 +217,21 @@ def process_record(log_event):
     if budget == 0:
         return
 
-    roll_over(key, month)
-
-    updated = ledger.update_item(
-        Key=key,
-        UpdateExpression="""
-            ADD
-              invocations :one,
-              total_tokens :t
-        """,
-        ExpressionAttributeValues={
-            ":one": 1,
-            ":t": total
-        },
-        ReturnValues="ALL_NEW"
-    )["Attributes"]
-
-    used = updated.get("total_tokens", 0)
-
     team_id = profile.get("team_id")
 
+    if team_id and "budget_tokens" not in ledger.get_item(
+        Key=profile_key(f"TEAM#{team_id}")
+    ).get("Item", {}):
+        team_id = None
+
+    if not count_usage(record_id, user, team_id, month, total):
+        return
+
+    updated = ledger.get_item(Key=key, ConsistentRead=True)["Item"]
+    used = updated.get("total_tokens", 0)
+
     if team_id:
-        charge_team(team_id, month, total)
+        report_team(team_id)
 
     print(json.dumps({
         "user": user,
@@ -251,24 +299,15 @@ def roll_over(key, month):
         raise
 
 
-def charge_team(team_id, month, tokens):
+def report_team(team_id):
 
     key = profile_key(f"TEAM#{team_id}")
-    team = ledger.get_item(Key=key).get("Item")
+    team = ledger.get_item(Key=key, ConsistentRead=True).get("Item")
 
     if not team or "budget_tokens" not in team:
         return
 
-    roll_over(key, month)
-
-    updated = ledger.update_item(
-        Key=key,
-        UpdateExpression="ADD total_tokens :t",
-        ExpressionAttributeValues={":t": tokens},
-        ReturnValues="ALL_NEW"
-    )["Attributes"]
-
-    team_used = updated["total_tokens"]
+    team_used = team.get("total_tokens", 0)
     team_budget = team["budget_tokens"]
 
     cloudwatch.put_metric_data(
@@ -283,6 +322,12 @@ def charge_team(team_id, month, tokens):
                 "MetricName": "TeamBudgetTokens",
                 "Dimensions": [{"Name": "Team", "Value": team_id}],
                 "Value": float(team_budget)
+            },
+            {
+                "MetricName": "TeamPercentUsed",
+                "Dimensions": [{"Name": "Team", "Value": team_id}],
+                "Value": float(round(team_used / team_budget * 100, 2))
+                if team_budget else 0.0
             }
         ]
     )

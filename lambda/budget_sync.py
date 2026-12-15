@@ -212,6 +212,12 @@ def report_team(team_id, team, members):
                 "MetricName": "TeamBudgetTokens",
                 "Dimensions": [{"Name": "Team", "Value": team_id}],
                 "Value": float(budget)
+            },
+            {
+                "MetricName": "TeamPercentUsed",
+                "Dimensions": [{"Name": "Team", "Value": team_id}],
+                "Value": float(round(used / budget * 100, 2))
+                if budget else 0.0
             }
         ]
     )
