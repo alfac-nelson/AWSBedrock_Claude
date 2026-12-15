@@ -5,7 +5,6 @@ import boto3
 import os
 
 from datetime import datetime, timedelta
-from decimal import Decimal
 from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource("dynamodb")
@@ -17,8 +16,6 @@ LEDGER_TABLE = os.environ["LEDGER_TABLE"]
 SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 
 ledger = dynamodb.Table(LEDGER_TABLE)
-
-CONFIG_KEY = {"entity_id": "CONFIG", "period": "SETTINGS"}
 
 POLICY_NAME = "aflac-bedrock-quota-exceeded"
 
@@ -36,17 +33,7 @@ DENY_POLICY = {
     ]
 }
 
-CURRENCY_CODE = None
-COST_PER_TOKEN = None
-
-
 def lambda_handler(event, context):
-
-    global CURRENCY_CODE, COST_PER_TOKEN
-
-    config = ledger.get_item(Key=CONFIG_KEY)["Item"]
-    CURRENCY_CODE = config["currency_code"]
-    COST_PER_TOKEN = Decimal(str(config["cost_per_token"]))
 
     payload = json.loads(
         gzip.decompress(
@@ -111,7 +98,7 @@ def current_month():
 
 
 def describe(tokens):
-    return f"{tokens:,} tokens ({tokens * COST_PER_TOKEN:,.2f} {CURRENCY_CODE})"
+    return f"{tokens:,} tokens"
 
 
 def process_record(log_event):
@@ -180,13 +167,11 @@ def process_record(log_event):
     updated = ledger.update_item(
         Key=key,
         UpdateExpression="""
-            SET currency_code = :cur
             ADD
               invocations :one,
               total_tokens :t
         """,
         ExpressionAttributeValues={
-            ":cur": CURRENCY_CODE,
             ":one": 1,
             ":t": total
         },
@@ -194,12 +179,6 @@ def process_record(log_event):
     )["Attributes"]
 
     used = updated.get("total_tokens", 0)
-
-    ledger.update_item(
-        Key=key,
-        UpdateExpression="SET total_cost = :c",
-        ExpressionAttributeValues={":c": used * COST_PER_TOKEN}
-    )
 
     team_id = profile.get("team_id")
 
@@ -213,8 +192,10 @@ def process_record(log_event):
         "total_tokens": int(used),
         "user_allowed": int(budget),
         "usage": f"{int(used)}/{int(budget)}",
-        "cost": float(round(used * COST_PER_TOKEN, 2)),
-        "currency": CURRENCY_CODE
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens
     }))
 
     cloudwatch.put_metric_data(
@@ -233,6 +214,8 @@ def process_record(log_event):
         ]
     )
 
+    publish_blocked(user, bool(profile.get("blocked")))
+
     if used >= budget:
         block_user(user=user, used=used, budget=budget, reason="QuotaExceeded")
 
@@ -247,8 +230,7 @@ def roll_over(key, month):
                 SET
                   usage_month = :m,
                   invocations = :z,
-                  total_tokens = :z,
-                  total_cost = :z
+                  total_tokens = :z
             """,
             ConditionExpression=
             "attribute_not_exists(usage_month) OR usage_month <> :m",
@@ -281,19 +263,13 @@ def charge_team(team_id, month, tokens):
 
     updated = ledger.update_item(
         Key=key,
-        UpdateExpression="SET currency_code = :cur ADD total_tokens :t",
-        ExpressionAttributeValues={":cur": CURRENCY_CODE, ":t": tokens},
+        UpdateExpression="ADD total_tokens :t",
+        ExpressionAttributeValues={":t": tokens},
         ReturnValues="ALL_NEW"
     )["Attributes"]
 
     team_used = updated["total_tokens"]
     team_budget = team["budget_tokens"]
-
-    ledger.update_item(
-        Key=key,
-        UpdateExpression="SET total_cost = :c",
-        ExpressionAttributeValues={":c": team_used * COST_PER_TOKEN}
-    )
 
     cloudwatch.put_metric_data(
         Namespace="BedrockQuota",
@@ -311,6 +287,8 @@ def charge_team(team_id, month, tokens):
         ]
     )
 
+    publish_blocked(f"TEAM#{team_id}", bool(team.get("blocked")))
+
     if team_budget and team_used >= team_budget:
         block_team(
             team_id=team_id,
@@ -325,6 +303,25 @@ def charge_team(team_id, month, tokens):
             "team": team_id,
             "team_usage": f"{int(team_used)}/{int(team_budget)}"
         }))
+
+
+def publish_blocked(entity_id, blocked):
+
+    if entity_id.startswith("TEAM#"):
+        dimension = {"Name": "Team", "Value": entity_id[len("TEAM#"):]}
+    else:
+        dimension = {"Name": "User", "Value": entity_id}
+
+    cloudwatch.put_metric_data(
+        Namespace="BedrockQuota",
+        MetricData=[
+            {
+                "MetricName": "Blocked",
+                "Dimensions": [dimension],
+                "Value": 1.0 if blocked else 0.0
+            }
+        ]
+    )
 
 
 def block_team(team_id, used, budget, members):
@@ -351,6 +348,8 @@ def block_team(team_id, used, budget, members):
             return
 
         raise
+
+    publish_blocked(f"TEAM#{team_id}", True)
 
     for member in members:
         block_user(
@@ -397,6 +396,8 @@ def block_user(user, used, budget, reason):
             return
 
         raise
+
+    publish_blocked(user, True)
 
     if reason == "UnknownUser":
         subject = f"Bedrock Access Blocked - Unknown Caller {user}"

@@ -7,6 +7,7 @@ from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource("dynamodb")
 iam = boto3.client("iam")
+cloudwatch = boto3.client("cloudwatch")
 
 LEDGER_TABLE = os.environ["LEDGER_TABLE"]
 
@@ -17,6 +18,25 @@ ledger = dynamodb.Table(
 POLICY_NAME = (
     "aflac-bedrock-quota-exceeded"
 )
+
+
+def publish_blocked(entity_id, blocked):
+
+    if entity_id.startswith("TEAM#"):
+        dimension = {"Name": "Team", "Value": entity_id[len("TEAM#"):]}
+    else:
+        dimension = {"Name": "User", "Value": entity_id}
+
+    cloudwatch.put_metric_data(
+        Namespace="BedrockQuota",
+        MetricData=[
+            {
+                "MetricName": "Blocked",
+                "Dimensions": [dimension],
+                "Value": 1.0 if blocked else 0.0
+            }
+        ]
+    )
 
 
 def lambda_handler(event, context):
@@ -117,6 +137,8 @@ def restore_user(item):
                     "MonthlyReset"
             }
         )
+
+        publish_blocked(user, False)
 
         print(
             f"Ledger updated for "

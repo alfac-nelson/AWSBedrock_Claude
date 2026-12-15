@@ -36,23 +36,255 @@ resource "aws_cloudwatch_log_subscription_filter" "lambda_trigger" {
 }
 
 # CloudWatch Dashboard
+locals {
+  usage_log_group  = "/aws/lambda/${var.resource_prefix}usage-processor"
+  budget_log_group = "/aws/lambda/${var.resource_prefix}budget-sync"
+}
+
 resource "aws_cloudwatch_dashboard" "bedrock_metrics" {
   dashboard_name = var.dashboard_name
 
   dashboard_body = jsonencode({
     widgets = [
+
+      # ---------------- USAGE ----------------
       {
-        type   = "log"
+        type   = "text"
         x      = 0
         y      = 0
         width  = 24
+        height = 1
+        properties = {
+          markdown = "## Usage"
+        }
+      },
+      {
+        type   = "log"
+        x      = 0
+        y      = 1
+        width  = 24
         height = 8
         properties = {
-          query   = "SOURCE \"/aws/lambda/${var.resource_prefix}usage-processor\" \n| stats\n    latest(invocations) as Invocations,\n    latest(usage) as UsedOfAllowed,\n    latest(total_tokens) / latest(user_allowed) * 100 as PercentUsed,\n    latest(user_allowed) - latest(total_tokens) as RemainingTokens,\n    latest(cost) as Cost,\n    latest(team) as Team,\n    latest(team_usage) as TeamUsedOfAllowed\n  by user\n| sort user"
+          query   = "SOURCE logGroups(name: [\"${local.usage_log_group}\", \"${local.budget_log_group}\"]) \n| filter ispresent(user)\n| stats\n    latest(invocations) as `Token Invocation`,\n    latest(usage) as `Tokens(Used/Allowed)`,\n    latest(user_allowed) - latest(total_tokens) as `RemainingTokens(Allowed-Used)`,\n    latest(total_tokens) * ${var.cost_per_token} as `Cost in YEN`,\n    latest(team) as `Team Name`,\n    latest(team_usage) as `Team Token(Used/Allowed)`\n  by user\n| sort user"
           region  = var.aws_region
           stacked = false
           view    = "table"
           title   = "Token Usage and Cost by User (this month, ${var.currency_code})"
+        }
+      },
+      {
+        type   = "log"
+        x      = 0
+        y      = 9
+        width  = 12
+        height = 8
+        properties = {
+          query   = "SOURCE \"${local.usage_log_group}\" \n| filter ispresent(total_tokens)\n| stats\n    sum(input_tokens) as `Input Tokens`,\n    sum(output_tokens) as `Output Tokens`,\n    sum(cache_read_tokens) as `Cache Read Tokens`,\n    sum(cache_write_tokens) as `Cache Write Tokens`\n  by user\n| sort user"
+          region  = var.aws_region
+          stacked = false
+          view    = "table"
+          title   = "Input / output / cache tokens by user (dashboard time range)"
+        }
+      },
+      {
+        type   = "log"
+        x      = 12
+        y      = 9
+        width  = 12
+        height = 8
+        properties = {
+          query   = "SOURCE \"${local.usage_log_group}\" \n| filter ispresent(team) and ispresent(total_tokens)\n| stats\n    sum(input_tokens) as `Input Tokens`,\n    sum(output_tokens) as `Output Tokens`,\n    sum(cache_read_tokens) as `Cache Read Tokens`,\n    sum(cache_write_tokens) as `Cache Write Tokens`\n  by team\n| sort team"
+          region  = var.aws_region
+          stacked = false
+          view    = "table"
+          title   = "Input / output / cache tokens by team (dashboard time range)"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 17
+        width  = 12
+        height = 6
+        properties = {
+          metrics = [
+            [{ expression = "SEARCH('{BedrockQuota,User} MetricName=\"UserPercentUsed\"', 'Maximum', 300)", id = "e1" }]
+          ]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Budget used % by user"
+          yAxis   = { left = { min = 0 } }
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 17
+        width  = 12
+        height = 6
+        properties = {
+          metrics = [
+            [{ expression = "SEARCH('{BedrockQuota,Team} MetricName=\"TeamUsageTokens\"', 'Maximum', 300)", id = "e1" }],
+            [{ expression = "SEARCH('{BedrockQuota,Team} MetricName=\"TeamBudgetTokens\"', 'Maximum', 300)", id = "e2" }]
+          ]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Team tokens used vs budget"
+          yAxis   = { left = { min = 0 } }
+        }
+      },
+
+      # ---------------- HEALTH ----------------
+      {
+        type   = "text"
+        x      = 0
+        y      = 23
+        width  = 24
+        height = 1
+        properties = {
+          markdown = "## Health (Bedrock, all models)"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 24
+        width  = 6
+        height = 6
+        properties = {
+          metrics = [["AWS/Bedrock", "Invocations", { stat = "Sum" }]]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Invocations"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 6
+        y      = 24
+        width  = 6
+        height = 6
+        properties = {
+          metrics = [["AWS/Bedrock", "InvocationThrottles", { stat = "Sum" }]]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Throttles"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 24
+        width  = 6
+        height = 6
+        properties = {
+          metrics = [
+            ["AWS/Bedrock", "InvocationLatency", { stat = "Average" }],
+            ["AWS/Bedrock", "InvocationLatency", { stat = "p90" }]
+          ]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Latency (ms)"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 18
+        y      = 24
+        width  = 6
+        height = 6
+        properties = {
+          metrics = [
+            ["AWS/Bedrock", "InvocationClientErrors", { stat = "Sum" }],
+            ["AWS/Bedrock", "InvocationServerErrors", { stat = "Sum" }]
+          ]
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          period  = 300
+          title   = "Errors"
+        }
+      },
+
+      # ---------------- CONTROL ----------------
+      {
+        type   = "text"
+        x      = 0
+        y      = 30
+        width  = 24
+        height = 1
+        properties = {
+          markdown = "## Control"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 31
+        width  = 8
+        height = 6
+        properties = {
+          metrics = [
+            [{ expression = "FILL(SEARCH('{BedrockQuota,User} MetricName=\"Blocked\"', 'Maximum', 300), REPEAT)", id = "e1" }]
+          ]
+          view   = "singleValue"
+          region = var.aws_region
+          period = 300
+          title  = "User status (1 = blocked, 0 = active)"
+        }
+      },
+      {
+        type   = "metric"
+        x      = 8
+        y      = 31
+        width  = 4
+        height = 6
+        properties = {
+          metrics = [
+            [{ expression = "FILL(SEARCH('{BedrockQuota,Team} MetricName=\"Blocked\"', 'Maximum', 300), REPEAT)", id = "e1" }]
+          ]
+          view   = "singleValue"
+          region = var.aws_region
+          period = 300
+          title  = "Team status (1 = blocked)"
+        }
+      },
+      {
+        type   = "alarm"
+        x      = 12
+        y      = 31
+        width  = 12
+        height = 6
+        properties = {
+          title = "Quota alarms (70% / 90%)"
+          alarms = concat(
+            [for a in aws_cloudwatch_metric_alarm.usage_70 : a.arn],
+            [for a in aws_cloudwatch_metric_alarm.usage_90 : a.arn]
+          )
+        }
+      },
+      {
+        type   = "log"
+        x      = 0
+        y      = 37
+        width  = 24
+        height = 8
+        properties = {
+          query   = "SOURCE \"${local.budget_log_group}\" \n| filter event = \"budget_change\"\n| fields @timestamp, entity, change, budget_tokens\n| sort @timestamp desc\n| limit 20"
+          region  = var.aws_region
+          stacked = false
+          view    = "table"
+          title   = "Last budget changes"
         }
       }
     ]

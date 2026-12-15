@@ -1,5 +1,4 @@
-# Single table for settings, budgets, usage, and processed-event markers.
-#   entity_id = "CONFIG",               period = "SETTINGS" -> currency_code, cost_per_token
+# Single table for budgets, usage, and processed-event markers.
 #   entity_id = <user> or "TEAM#<team>", period = "PROFILE"  -> token budget, team, current-month usage
 #   entity_id = "EVENT#<id>",            period = "EVENT"    -> dedup marker (expires via TTL)
 resource "aws_dynamodb_table" "usage_ledger" {
@@ -74,24 +73,6 @@ resource "aws_dynamodb_table_item" "team_budget" {
       condition     = sum(concat([0], values(each.value.members))) <= each.value.budget
       error_message = "Team ${each.key} budget is ${each.value.budget}, but member limits add up to ${sum(concat([0], values(each.value.members)))}. Reduce member limits by ${sum(concat([0], values(each.value.members))) - each.value.budget}."
     }
-  }
-}
-
-# Currency settings, read by the Lambdas at runtime. Seeded once; edit this item in the DynamoDB console afterwards.
-resource "aws_dynamodb_table_item" "currency_config" {
-  table_name = aws_dynamodb_table.usage_ledger.name
-  hash_key   = aws_dynamodb_table.usage_ledger.hash_key
-  range_key  = aws_dynamodb_table.usage_ledger.range_key
-
-  item = jsonencode({
-    entity_id      = { S = "CONFIG" }
-    period         = { S = "SETTINGS" }
-    currency_code  = { S = var.currency_code }
-    cost_per_token = { N = tostring(var.cost_per_token) }
-  })
-
-  lifecycle {
-    ignore_changes = [item]
   }
 }
 
