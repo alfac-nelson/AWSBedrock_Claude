@@ -785,7 +785,7 @@ aws dynamodb scan \
   --table-name aflac-usage-ledger \
   --filter-expression "period = :period" \
   --expression-attribute-values '{":period":{"S":"2026-12"}}' \
-  --profile alfac
+  --profile aflac
 ```
 
 **Output:**
@@ -807,7 +807,7 @@ aws dynamodb scan \
   --table-name aflac-usage-ledger \
   --filter-expression "blocked = :true AND period = :period" \
   --expression-attribute-values '{":true":{"BOOL":true},":period":{"S":"2026-12"}}' \
-  --profile alfac
+  --profile aflac
 ```
 
 **Result:** Only Bob's entry
@@ -821,7 +821,7 @@ aws dynamodb scan \
 aws cloudwatch list-metrics \
   --namespace BedrockQuota \
   --metric-name UserPercentUsed \
-  --profile alfac
+  --profile aflac
 ```
 
 **Result:**

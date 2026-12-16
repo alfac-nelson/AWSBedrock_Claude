@@ -2,7 +2,7 @@
 # Rename to terraform.tfvars to use
 
 aws_region  = "us-east-1"
-aws_profile = "alfac"
+aws_profile = "aflac"
 
 environment     = "TEST"
 resource_prefix = "aflac-"
