@@ -31,20 +31,26 @@ resource "aws_dynamodb_table" "usage_ledger" {
   }
 }
 
+# Budgets come from var.budgets (terraform.tfvars). Terraform uses them to create rows for new
+# users/teams. ignore_changes below keeps Terraform from overwriting values the limits workflow
+# applies to existing rows.
 locals {
+  teams = var.budgets.teams
+
   team_member_token_budgets = merge([
-    for name, team in var.teams : {
+    for name, team in local.teams : {
       for member, limit in team.members : member => limit
     }
   ]...)
 
+  # Standalone users get their budget from var.budgets; team members are covered by the team map.
   user_budget_tokens = merge(
-    { for user in var.bedrock_users : user => var.user_monthly_token_budget },
+    { for user in var.bedrock_users : user => var.budgets.users[user] if !contains(keys(local.team_member_token_budgets), user) },
     local.team_member_token_budgets
   )
 
   team_membership = merge([
-    for name, team in var.teams : {
+    for name, team in local.teams : {
       for member in keys(team.members) : member => name
     }
   ]...)
@@ -52,7 +58,7 @@ locals {
 
 # Team profile row; members lists the IAM users blocked together when the team is exhausted
 resource "aws_dynamodb_table_item" "team_budget" {
-  for_each = var.teams
+  for_each = local.teams
 
   table_name = aws_dynamodb_table.usage_ledger.name
   hash_key   = aws_dynamodb_table.usage_ledger.hash_key

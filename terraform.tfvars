@@ -34,14 +34,20 @@ email_address  = "devanand.ts@ust.com"
 currency_code  = "JPY"
 cost_per_token = 0.002007
 
-user_monthly_token_budget = 510
-
-teams = {
-  "alpha" = {
-    budget = 1000
-    members = {
-      "aflac-bedrock-claude-boby-terraform-test"  = 510
-      "aflac-bedrock-claude-wikky-terraform-test" = 490
+# ============================================
+# TOKEN BUDGETS (change these by pull request)
+# ============================================
+# users: standalone users, name => monthly tokens
+# teams: shared budget per team; member caps must add up to no more than the team budget
+budgets = {
+  users = {}
+  teams = {
+    "alpha" = {
+      budget = 1000
+      members = {
+        "aflac-bedrock-claude-boby-terraform-test"  = 510
+        "aflac-bedrock-claude-wikky-terraform-test" = 490
+      }
     }
   }
 }

@@ -43,13 +43,36 @@ variable "bedrock_users" {
   ]
 }
 
-variable "teams" {
-  description = "Teams with a shared monthly token budget. Each member also keeps a per-user cap."
-  type = map(object({
-    budget  = number
-    members = map(number)
-  }))
-  default = {}
+variable "budgets" {
+  description = "Monthly token budgets. users: standalone users (name => tokens). teams: shared team budget with a cap per member. Change these in terraform.tfvars through a pull request."
+  type = object({
+    users = map(number)
+    teams = map(object({
+      budget  = number
+      members = map(number)
+    }))
+  })
+
+  validation {
+    condition     = alltrue([for limit in values(var.budgets.users) : limit > 0])
+    error_message = "User budgets must be greater than 0."
+  }
+
+  validation {
+    condition = alltrue([
+      for team in values(var.budgets.teams) :
+      team.budget > 0 && alltrue([for limit in values(team.members) : limit > 0])
+    ])
+    error_message = "Team budgets and member limits must be greater than 0."
+  }
+
+  validation {
+    condition = alltrue([
+      for team in values(var.budgets.teams) :
+      sum(concat([0], values(team.members))) <= team.budget
+    ])
+    error_message = "For each team, member limits must add up to no more than the team budget."
+  }
 }
 
 variable "lambda_function_name" {
@@ -126,13 +149,3 @@ variable "cost_per_token" {
   }
 }
 
-variable "user_monthly_token_budget" {
-  description = "Monthly token budget per user (total: input + output + cache read + cache write)"
-  type        = number
-  default     = 1500 # 1M tokens for production, override with terraform.tfvars for testing
-
-  validation {
-    condition     = var.user_monthly_token_budget > 0
-    error_message = "Budget must be greater than 0"
-  }
-}

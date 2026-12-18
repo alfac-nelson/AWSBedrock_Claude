@@ -367,7 +367,7 @@ resource "aws_cloudwatch_metric_alarm" "usage_100" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "team_usage_70" {
-  for_each = var.teams
+  for_each = local.teams
 
   alarm_name          = "${var.resource_prefix}team-quota-70-${each.key}"
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -389,7 +389,7 @@ resource "aws_cloudwatch_metric_alarm" "team_usage_70" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "team_usage_90" {
-  for_each = var.teams
+  for_each = local.teams
 
   alarm_name          = "${var.resource_prefix}team-quota-90-${each.key}"
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -411,7 +411,7 @@ resource "aws_cloudwatch_metric_alarm" "team_usage_90" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "team_usage_100" {
-  for_each = var.teams
+  for_each = local.teams
 
   alarm_name          = "${var.resource_prefix}team-quota-100-${each.key}"
   comparison_operator = "GreaterThanOrEqualToThreshold"

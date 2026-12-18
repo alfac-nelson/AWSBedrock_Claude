@@ -31,8 +31,7 @@ email_address  = "<alerts-recipient@example.com>"
 currency_code  = "<3-letter ISO code, e.g. USD or JPY>"
 cost_per_token = 0.0 # cost of one token in currency_code
 
-# Budgets
-user_monthly_token_budget = 1500 # default per-user monthly token budget
+# Token budgets (per user and per team) are set in var.budgets in terraform.tfvars, changed by pull request.
 
 # Bedrock IAM users (must match the names created in iam.tf)
 bedrock_users = [
@@ -40,13 +39,3 @@ bedrock_users = [
   "<prefix>bedrock-claude-<user2><suffix>",
 ]
 
-# Optional shared team budgets. Member limits must not add up to more than the team budget.
-teams = {
-  "<team-name>" = {
-    budget = 1000
-    members = {
-      "<prefix>bedrock-claude-<user1><suffix>" = 510
-      "<prefix>bedrock-claude-<user2><suffix>" = 490
-    }
-  }
-}
