@@ -124,7 +124,8 @@ output "vscode_config_instructions" {
        aws_secret_access_key = <secret_access_key>
 
     3. Configure Bedrock in VS Code settings or via CLI:
-       claude config bedrock --region ${var.aws_region} --profile aflac-terraform
+       claude config bedrock --region ${var.aws_region} --profile aflac-boby
+       claude config bedrock --region ${var.aws_region} --profile aflac-wikky
 
     4. Confirm SNS email subscription (check inbox: ${var.email_address})
   EOT
