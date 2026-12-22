@@ -12,10 +12,10 @@ import json, os, subprocess
 TABLE = os.environ["LEDGER_TABLE"]
 
 raw = subprocess.run(
-    ["terraform", "console", "-no-color", "-var-file=terraform.tfvars"],
-    input="jsonencode(var.budgets)\n", capture_output=True, text=True, check=True,
-).stdout.strip()
-budgets = json.loads(json.loads(raw))
+    ["terraform", "output", "-json", "budgets"],
+    capture_output=True, text=True, check=True,
+).stdout
+budgets = json.loads(raw)
 
 def key(entity):
     return {"entity_id": {"S": entity}, "period": {"S": "PROFILE"}}

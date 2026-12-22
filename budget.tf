@@ -105,3 +105,10 @@ resource "aws_dynamodb_table_item" "user_profile" {
     ignore_changes = [item]
   }
 }
+
+# Read by apply_budgets.py through `terraform output -json budgets`, so the budget step does not
+# need `terraform console` (which held the state lock and hung the workflow).
+output "budgets" {
+  description = "Token budgets from terraform.tfvars, written to DynamoDB by the limits workflow"
+  value       = var.budgets
+}

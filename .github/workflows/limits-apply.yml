@@ -4,13 +4,14 @@
 #          to the run summary. Nothing is changed here.
 #   apply  Waits for an approver in the bedrock-limits-prod environment. Approve: applies the
 #          saved plan, then writes the budgets to DynamoDB. Reject: the run stops, nothing changes.
+#
 name: limits-apply
 
 on:
   push:
     branches: [main]
-    paths:
-      - "terraform.tfvars"
+    # paths:
+    #   - "terraform.tfvars"
   workflow_dispatch:
 
 permissions:
@@ -63,7 +64,9 @@ jobs:
         run: terraform validate
 
       - name: Terraform plan
-        run: terraform plan -input=false -out=tfplan
+        # The runner has no named "aflac" profile; clear it so the provider uses the runner's IAM role.
+        # -var beats terraform.tfvars (TF_VAR_* would not), so this is the override that takes effect.
+        run: terraform plan -input=false -var 'aws_profile=' -out=tfplan
 
       - name: Publish plan for approval
         run: |
@@ -78,7 +81,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tfplan
-          path: tfplan
+          # The Lambda zips are built during plan (archive_file) and are gitignored, so the apply job
+          # needs them from this artifact; the planned source_code_hash must match the exact bytes.
+          path: |
+            tfplan
+            lambda/*.zip
           retention-days: 7
 
   apply:
