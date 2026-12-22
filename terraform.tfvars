@@ -1,8 +1,7 @@
 # Test Configuration with LOW BUDGET for Testing Quota Enforcement
 # Rename to terraform.tfvars to use
 
-aws_region  = "us-east-1"
-aws_profile = "aflac"
+aws_region = "us-east-1"
 
 environment     = "TEST"
 resource_prefix = "aflac-"
@@ -22,7 +21,7 @@ subscription_filter_name = "aflac-token-quota-monitor-terraform-test"
 
 # SNS Notifications
 sns_topic_name = "aflac-bedrock-quota-alerts-terraform-test"
-email_address  = "devanand.ts@ust.com"
+email_address  = "Nelson.Retnam@ust.com"
 
 # ============================================
 # TEST BUDGET - SET LOW TO TRIGGER QUICKLY

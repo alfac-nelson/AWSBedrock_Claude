@@ -15,9 +15,8 @@ resource "terraform_data" "clear_quota_deny" {
   for_each = toset(var.bedrock_users)
 
   triggers_replace = {
-    user    = each.key
-    profile = var.aws_profile
-    policy  = "${var.resource_prefix}bedrock-quota-exceeded"
+    user   = each.key
+    policy = "${var.resource_prefix}bedrock-quota-exceeded"
   }
 
   depends_on = [aws_iam_user.bedrock_user]
@@ -25,7 +24,7 @@ resource "terraform_data" "clear_quota_deny" {
   provisioner "local-exec" {
     when        = destroy
     interpreter = ["PowerShell", "-NoProfile", "-Command"]
-    command     = "aws iam delete-user-policy --user-name ${self.triggers_replace.user} --policy-name ${self.triggers_replace.policy} --profile ${self.triggers_replace.profile}; exit 0"
+    command     = "aws iam delete-user-policy --user-name ${self.triggers_replace.user} --policy-name ${self.triggers_replace.policy}; exit 0"
   }
 }
 

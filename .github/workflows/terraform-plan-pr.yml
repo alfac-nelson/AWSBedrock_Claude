@@ -1,0 +1,84 @@
+# Pre-merge check for pull requests into main (for example test -> main).
+#
+# Runs validate and plan on the CodeBuild runner and posts the plan as a PR comment.
+# It never applies anything. Make the "Terraform plan" job a required status check on main
+# (Settings > Branches > branch protection) so the PR cannot merge until the plan succeeds.
+#
+name: terraform-plan-pr
+
+on:
+  pull_request:
+    branches: [main]
+    # paths:
+    #   - "**.tf"
+    #   - "**.tfvars"
+    #   - "lambda/**"
+    #   - ".github/workflows/terraform-plan-pr.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: terraform-plan-pr-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Terraform plan
+    runs-on:
+      - codebuild-aflac-github-ci-runner-terraform-test-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+
+      - name: Terraform fmt check
+        # Fails the PR if any .tf file is not formatted. Fix locally with: terraform fmt -recursive
+        run: terraform fmt -check -recursive -diff
+
+      - name: Terraform init
+        run: terraform init -input=false
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        # Uses the runner's IAM role (no AWS profile is set in the Terraform code).
+        # Plan only: no -out file is applied and nothing is changed in AWS.
+        run: |
+          set -o pipefail
+          terraform plan -no-color -input=false 2>&1 | tee plan.txt
+
+      - name: Write plan to run summary
+        if: always()
+        run: |
+          {
+            echo "## Terraform plan for this PR"
+            echo '```'
+            head -c 60000 plan.txt 2>/dev/null || echo "Plan did not produce output."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment plan on the PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = 'Plan did not produce output.';
+            try { plan = fs.readFileSync('plan.txt', 'utf8'); } catch (e) {}
+            if (plan.length > 60000) plan = plan.slice(0, 60000) + '\n... (truncated, see run summary)';
+            const body = `## Terraform plan for this PR\n\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n\n</details>\n\nNothing has been applied. Merging to main runs the approval-gated apply in limits-apply.yml.`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });

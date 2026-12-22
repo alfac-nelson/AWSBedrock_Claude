@@ -64,9 +64,8 @@ jobs:
         run: terraform validate
 
       - name: Terraform plan
-        # The runner has no named "aflac" profile; clear it so the provider uses the runner's IAM role.
-        # -var beats terraform.tfvars (TF_VAR_* would not), so this is the override that takes effect.
-        run: terraform plan -input=false -var 'aws_profile=' -out=tfplan
+        # Uses the runner's IAM role (no AWS profile is set in the Terraform code).
+        run: terraform plan -input=false -out=tfplan
 
       - name: Publish plan for approval
         run: |
