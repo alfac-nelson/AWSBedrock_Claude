@@ -64,10 +64,7 @@ cd C:\my\bedrock_claude\Terraform
 ### 2. Configure Variables
 
 ```bash
-# Copy example variables
-cp terraform.tfvars.example terraform.tfvars
-
-# Edit terraform.tfvars with your settings
+# Create terraform.tfvars with your settings (names and defaults are in variables.tf)
 notepad terraform.tfvars
 ```
 
@@ -193,13 +190,16 @@ aws lambda get-function-configuration \
   --query 'Environment.Variables.ALLOWED_TOKENS'
 ```
 
-### Update Quota (Without Redeploying)
+### Update Quota (by Pull Request)
 
-Edit the Lambda's `ALLOWED_TOKENS` environment variable in the AWS console (Lambda → `aflac-quota-enforcer-terraform` → Configuration → Environment variables). The value is a JSON map of user name to token limit, for example `{"aflac-bedrock-claude-nelson-terraform": 100}`. No `terraform apply` is needed.
+Budgets are set in `var.budgets` in `terraform.tfvars`. This is the only file to change. Open a pull request with the new number; an admin approves it, and merging applies it to DynamoDB. Don't edit the usage ledger table by hand.
+
+- Standalone user: `users = { "<name>" = <tokens> }`
+- Team: change `budget`, or a member's cap. Member caps must add up to no more than the team budget.
 
 ### Add More Users
 
-Add the user to `ALLOWED_TOKENS` in the Lambda console. Terraform does not manage that variable after the first deploy (`lifecycle.ignore_changes`), so the console is the source of truth.
+Add the user to `bedrock_users` in `terraform.tfvars` and give them a budget in `var.budgets`, then run `terraform apply`. Terraform creates the IAM user and seeds their budget row. After that, budget changes go through a pull request as above.
 
 The enforcer can only block users that its IAM role can modify. That role is scoped to the Terraform user, so a user added later needs a Terraform change to the policy in `iam.tf` before it can be blocked.
 
@@ -336,7 +336,7 @@ Type `yes` when prompted.
 Terraform/
 ├── main.tf                 # Provider configuration
 ├── variables.tf            # Variable definitions
-├── terraform.tfvars        # Variable values (create from .example)
+├── terraform.tfvars        # Variable values (you create this)
 ├── outputs.tf              # Output values
 ├── iam.tf                  # IAM users, roles, policies
 ├── lambda.tf               # Lambda function

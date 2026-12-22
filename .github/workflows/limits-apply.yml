@@ -1,0 +1,146 @@
+# Runs after a budget change is merged to main (terraform.tfvars).
+#
+#   plan   Runs on the CodeBuild runner: validates, plans, and publishes the plan
+#          to the run summary. Nothing is changed here.
+#   apply  Waits for an approver in the bedrock-limits-prod environment. Approve: applies the
+#          saved plan, then writes the budgets to DynamoDB. Reject: the run stops, nothing changes.
+#
+name: limits-apply
+
+on:
+  push:
+    branches: [main]
+    # paths:
+    #   - "terraform.tfvars"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bedrock-limits
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on:
+      - codebuild-aflac-github-ci-runner-terraform-test-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Ensure python3 and AWS CLI are installed
+        run: |
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
+          if ! command -v python3 >/dev/null 2>&1; then
+            if command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y python3 unzip
+            elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y python3 unzip
+            elif command -v apt-get >/dev/null 2>&1; then
+              $SUDO apt-get update -y && $SUDO apt-get install -y python3 unzip curl
+            fi
+          fi
+          if ! command -v aws >/dev/null 2>&1; then
+            curl -fsSL -o "$RUNNER_TEMP/awscliv2.zip" https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+            unzip -q -o "$RUNNER_TEMP/awscliv2.zip" -d "$RUNNER_TEMP"
+            $SUDO "$RUNNER_TEMP/aws/install" --update
+          fi
+          python3 --version
+          aws --version
+
+      - name: Verify AWS CodeBuild runner identity
+        run: aws sts get-caller-identity
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+
+      - name: Terraform init
+        run: terraform init -input=false
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        # The runner has no named "aflac" profile; clear it so the provider uses the runner's IAM role.
+        # -var beats terraform.tfvars (TF_VAR_* would not), so this is the override that takes effect.
+        run: terraform plan -input=false -var 'aws_profile=' -out=tfplan
+
+      - name: Publish plan for approval
+        run: |
+          {
+            echo "## Terraform plan (review before approving)"
+            echo '```'
+            terraform show -no-color tfplan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan
+          # The Lambda zips are built during plan (archive_file) and are gitignored, so the apply job
+          # needs them from this artifact; the planned source_code_hash must match the exact bytes.
+          path: |
+            tfplan
+            lambda/*.zip
+          retention-days: 7
+
+  apply:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      - codebuild-aflac-github-ci-runner-terraform-test-${{ github.run_id }}-${{ github.run_attempt }}
+    environment: bedrock-limits-prod
+    timeout-minutes: 90
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Ensure python3 and AWS CLI are installed
+        run: |
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
+          if ! command -v python3 >/dev/null 2>&1; then
+            if command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y python3 unzip
+            elif command -v yum >/dev/null 2>&1; then $SUDO yum install -y python3 unzip
+            elif command -v apt-get >/dev/null 2>&1; then
+              $SUDO apt-get update -y && $SUDO apt-get install -y python3 unzip curl
+            fi
+          fi
+          if ! command -v aws >/dev/null 2>&1; then
+            curl -fsSL -o "$RUNNER_TEMP/awscliv2.zip" https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+            unzip -q -o "$RUNNER_TEMP/awscliv2.zip" -d "$RUNNER_TEMP"
+            $SUDO "$RUNNER_TEMP/aws/install" --update
+          fi
+          python3 --version
+          aws --version
+
+      - name: Verify AWS CodeBuild runner identity
+        run: aws sts get-caller-identity
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.12.2"
+
+      - name: Terraform init
+        run: terraform init -input=false
+
+      - name: Download plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan
+
+      - name: Terraform apply (approved plan)
+        run: terraform apply -input=false -auto-approve tfplan
+
+      # Terraform creates rows for new users and teams but does not change existing limits
+      # (budget.tf ignores budget changes on those rows). This step writes budget_tokens, team_id
+      # and members from var.budgets to DynamoDB. Usage and block fields are never touched.
+      - name: Apply budgets to DynamoDB
+        env:
+          LEDGER_TABLE: ${{ vars.LEDGER_TABLE }}
+        run: python3 .github/workflows/apply_budgets.py

@@ -1,0 +1,3 @@
+# Budget changes need approval from the people who own Bedrock spend.
+# Replace the placeholder with your real admin team or user handles.
+/terraform.tfvars          @REPLACE-WITH-BEDROCK-ADMINS
