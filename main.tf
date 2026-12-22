@@ -7,7 +7,7 @@ terraform {
     key          = "aflac/bedrock/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true
-    profile      = "aflac"
+    # profile      = "aflac"   ## enable if needed to run from local machine
     kms_key_id   = "arn:aws:kms:us-east-1:834829128384:key/8f7d1367-ac44-4f1e-9616-5619bd27d757"
     use_lockfile = true
   }
